@@ -11,13 +11,23 @@ window.LEARN_RUST_PARTS.part2 = [
     sections: [
       {
         heading: 'Defining and Instantiating Structs',
-        body: 'Structs group related values under named fields. You can use <strong>field init shorthand</strong> when variable names match field names, and <strong>struct update syntax</strong> (<code>..other</code>) to copy remaining fields.',
-        code: '#[derive(Debug, Clone)]\nstruct Rectangle {\n    width: u32,\n    height: u32,\n}'
+        body: 'Structs let you group related values under meaningful named fields, creating custom data types. You can access fields with dot notation (<code>rect.width</code>). If the whole struct binding is marked <code>mut</code>, you can mutate any field (Rust does not allow marking individual fields mutable). Two ergonomic shortcuts reduce boilerplate: <strong>field init shorthand</strong> (write <code>width</code> instead of <code>width: width</code> when names match) and <strong>struct update syntax</strong> (<code>..other</code> copies remaining fields from another instance).',
+        code: 'struct Rectangle {\n    width: u32,\n    height: u32,\n}\n\nlet r1 = Rectangle { width: 30, height: 50 };\nlet r2 = Rectangle { width: 10, ..r1 }; // copies height: 50'
       },
       {
-        heading: 'Methods and Associated Functions',
-        body: 'Attach behavior with an <code>impl</code> block. Methods take <code>&amp;self</code>, <code>&amp;mut self</code>, or <code>self</code>. Associated functions (like constructors) omit <code>self</code> and are called with <code>::</code>.',
-        code: 'impl Rectangle {\n    fn square(size: u32) -> Self {\n        Self { width: size, height: size }\n    }\n    fn area(&self) -> u32 {\n        self.width * self.height\n    }\n}'
+        heading: 'Tuple Structs & Unit-Like Structs',
+        body: 'When naming every field would be noisy, <strong>tuple structs</strong> give a tuple a distinct type name (e.g. <code>struct Color(i32, i32, i32);</code> and <code>struct Point(i32, i32, i32);</code> — different types even though both hold three <code>i32</code>s). <strong>Unit-like structs</strong> have no fields at all (<code>struct AlwaysEqual;</code>) and are useful when you want to implement behavior/traits on a type without storing data.'
+      },
+      {
+        heading: 'Adding Traits Automatically with #[derive(...)]',
+        body: 'By default, custom structs do not know how to print themselves with <code>println!</code> because there are many ways to format a struct. The <code>#[derive(...)]</code> attribute asks the compiler to auto-generate standard trait implementations for you. In particular, <strong><code>#[derive(Debug)]</code></strong> implements the <code>Debug</code> trait, enabling developer-facing output via <strong><code>{:?}</code></strong> (single-line) and <strong><code>{:#?}</code></strong> (pretty multi-line), as well as the <code>dbg!</code> macro. You can derive multiple traits at once, such as <code>#[derive(Debug, Clone, PartialEq)]</code>.',
+        code: '#[derive(Debug, Clone)]\nstruct Rectangle {\n    width: u32,\n    height: u32,\n}\n\nlet rect = Rectangle { width: 30, height: 50 };\nprintln!("rect = {rect:?}");   // Rectangle { width: 30, height: 50 }\nprintln!("pretty = {rect:#?}"); // indented multi-line output',
+        callout: { type: 'tip', text: 'Unlike <code>{}</code> (which requires the user-facing <code>Display</code> trait you implement manually), <code>{:?}</code> works immediately on any type annotated with <code>#[derive(Debug)]</code>.' }
+      },
+      {
+        heading: 'Methods and Associated Functions (impl)',
+        body: 'You attach functions to a struct inside an <code>impl</code> block. <strong>Methods</strong> take a receiver as their first parameter:<br>• <code>&amp;self</code> — borrows immutably (best default when only reading fields).<br>• <code>&amp;mut self</code> — borrows mutably (when modifying fields).<br>• <code>self</code> — takes ownership and consumes the struct (rare; used for builders/conversions).<br><strong>Associated functions</strong> (like constructors) omit <code>self</code> and are called via the type namespace with <code>::</code>, such as <code>Rectangle::square(10)</code> or <code>String::new()</code>.',
+        code: 'impl Rectangle {\n    fn square(size: u32) -> Self {     // associated function (no self)\n        Self { width: size, height: size }\n    }\n    fn area(&self) -> u32 {            // method (immutable borrow)\n        self.width * self.height\n    }\n}\nlet sq = Rectangle::square(10);        // called with ::\nlet a = sq.area();                     // called with .'
       }
     ],
     quiz: [
@@ -126,18 +136,23 @@ mod tests {
     tags: ['enum', 'Option', 'match', 'if let'],
     sections: [
       {
-        heading: 'Enums Carrying Data',
-        body: 'Rust enums are true algebraic data types: each variant can carry different types and amounts of data. This replaces sprawling class hierarchies with tight, exhaustive models.',
-        code: 'enum Message {\n    Quit,\n    Move { x: i32, y: i32 },\n    Write(String),\n}'
+        heading: 'Enums Carrying Data (Algebraic Data Types)',
+        body: 'Whereas a struct says "a value has field A <em>and</em> field B," an <strong>enum</strong> says "a value is <em>one of</em> these variants." Each variant in a Rust enum can independently hold no data (unit), tuple data, or named struct fields — letting you model rich domain states tightly without sprawling class hierarchies.',
+        code: 'enum Message {\n    Quit,                       // unit variant\n    Move { x: i32, y: i32 },    // named struct-like variant\n    Write(String),              // tuple-like variant\n}'
       },
       {
         heading: 'No null — Only Option<T>',
-        body: 'Rust eliminates the billion-dollar mistake (<code>null</code>). A value that might be absent has type <code>Option&lt;T&gt;</code>, with variants <code>Some(T)</code> and <code>None</code>. You must unwrap or match it before using <code>T</code>.'
+        body: 'Rust intentionally has no <code>null</code> value. Whenever a value might be absent, the standard library uses <code>Option&lt;T&gt;</code>, defined as <code>enum Option&lt;T&gt; { Some(T), None }</code>. Because <code>Option&lt;i32&gt;</code> and <code>i32</code> are different types, the compiler forces you to explicitly handle the <code>None</code> case before using the inner value — eliminating null-pointer crashes.'
       },
       {
-        heading: 'Concise Control with if let',
-        body: 'When you only care about a single pattern and want to ignore the rest, <code>if let</code> removes boilerplate compared to a full <code>match</code>.',
-        code: 'if let Some(max) = config_max {\n    println!("Max is {max}");\n}'
+        heading: 'Exhaustive match & the _ Catch-All Pattern',
+        body: 'A <code>match</code> expression inspects a value against arms from top to bottom and binds any inner data carried by variants. Rust requires matches to be <strong>exhaustive</strong> (every variant covered). When you want a default branch for remaining cases without naming them, use the wildcard pattern <code>_</code>.',
+        code: 'match msg {\n    Message::Move { x, y } => println!("Move to ({x}, {y})"),\n    Message::Write(text) => println!("Text: {text}"),\n    _ => println!("Other message"), // catch-all for Quit\n}'
+      },
+      {
+        heading: 'Concise Control with if let & Combinators',
+        body: 'When you only care about matching <strong>one specific pattern</strong> and want to ignore everything else, <code>if let</code> removes the boilerplate of a single-arm <code>match</code> plus <code>_ =&gt; ()</code>. For simple transformations on <code>Option&lt;T&gt;</code>, helper methods like <code>.map(|n| n * 2)</code> and <code>.unwrap_or(0)</code> keep code concise.',
+        code: 'if let Some(max) = config_max {\n    println!("Max is {max}");\n}\nlet doubled = Some(6).map(|n| n * 2); // Some(12)'
       }
     ],
     quiz: [
@@ -259,13 +274,18 @@ mod tests {
     tags: ['mod', 'pub', 'use', 'super'],
     sections: [
       {
-        heading: 'The Module System',
-        body: 'Rust organizes code with <strong>packages</strong> (Cargo.toml), <strong>crates</strong> (binary or library compilation units), and <strong>modules</strong> (<code>mod</code>) for grouping and privacy. Everything inside a module is <strong>private by default</strong>.'
+        heading: 'Packages, Crates, and Modules',
+        body: 'As projects grow, Rust structures code in three layers:<br>• <strong>Packages</strong> — one or more crates described by a <code>Cargo.toml</code>.<br>• <strong>Crates</strong> — the compilation unit (a binary crate with <code>src/main.rs</code> or a library crate with <code>src/lib.rs</code>).<br>• <strong>Modules</strong> (<code>mod</code>) — namespaces inside a crate that group related items and control privacy. Declaring <code>mod foo;</code> tells Rust to load that module from <code>src/foo.rs</code> (or <code>src/foo/mod.rs</code>).'
       },
       {
-        heading: 'Paths and Privacy Rules',
-        body: 'Use <code>pub</code> to expose items to parent or external modules. Navigate relative to the current module, up one level with <code>super::</code>, or from the crate root with <code>crate::</code>. Bring paths into scope cleanly with <code>use</code>.',
-        code: 'mod kitchen {\n    pub fn cook() -> &\'static str { "Pasta" }\n}\n\nuse kitchen::cook;'
+        heading: 'Paths: crate::, super::, and use',
+        body: 'You refer to items using either an <strong>absolute path</strong> starting from the crate root (<code>crate::kitchen::cook</code>) or a <strong>relative path</strong> from the current module. Use <strong><code>super::</code></strong> to step up one level to the parent module (like <code>..</code> in a filesystem). To avoid repeating long paths, bring items into scope with <code>use</code>.',
+        code: 'mod kitchen {\n    pub fn cook() -> &\'static str { "Pasta" }\n}\n\nmod dining {\n    pub fn serve() -> &\'static str {\n        super::kitchen::cook() // step up to parent module\n    }\n}\n\nuse kitchen::cook;'
+      },
+      {
+        heading: 'Privacy Rules: Structs vs. Enums',
+        body: '<strong>Everything inside a module is private by default</strong> — parent modules cannot see inside child modules unless you mark items <code>pub</code>. Watch the subtle rule for types:<br>• On a <strong><code>pub struct</code></strong>, every field stays <strong>private by default</strong> and must be marked <code>pub</code> individually if callers should read/write it directly.<br>• On a <strong><code>pub enum</code></strong>, all of its variants are automatically <strong>public</strong> (since an enum is useless if callers cannot match its variants).',
+        callout: { type: 'important', text: 'Marking a struct <code>pub struct Order { item: String }</code> lets outsiders hold an <code>Order</code>, but <code>order.item</code> remains private unless declared <code>pub item: String</code>.' }
       }
     ],
     quiz: [
@@ -350,17 +370,19 @@ mod tests {
     tags: ['Vec', 'String', 'HashMap', 'entry'],
     sections: [
       {
-        heading: 'Vectors: Growable Lists',
-        body: '<code>Vec&lt;T&gt;</code> stores a homogeneous, heap-allocated sequence. Access safely with <code>.get(idx)</code> which returns <code>Option&lt;&amp;T&gt;</code> instead of panicking on out-of-bounds indices.'
+        heading: 'Vectors (Vec<T>): Growable Lists',
+        body: '<code>Vec&lt;T&gt;</code> stores a homogeneous, growable list on the heap. Create one with <code>vec![1, 2, 3]</code> or <code>Vec::new()</code> and append with <code>.push(val)</code>. Indexing with <code>v[99]</code> panics if out of bounds, whereas <strong><code>v.get(99)</code></strong> returns <code>Option&lt;&amp;T&gt;</code> — yielding <code>Some(&amp;val)</code> when valid or <code>None</code> when out of bounds.',
+        code: 'let mut v = vec![10, 20, 30];\nv.push(40);\nassert_eq!(v.get(1), Some(&20));\nassert_eq!(v.get(99), None); // safe — no panic!'
       },
       {
-        heading: 'UTF-8 Strings',
-        body: '<code>String</code> is a wrapper over <code>Vec&lt;u8&gt;</code> containing valid UTF-8. Because characters can span multiple bytes, Rust forbids direct integer indexing (<code>s[0]</code>). Iterate with <code>.chars()</code> or <code>.bytes()</code> instead.'
+        heading: 'UTF-8 Strings (String vs. &str)',
+        body: '<code>String</code> is a heap-allocated wrapper around <code>Vec&lt;u8&gt;</code> guaranteed to hold valid UTF-8. Because Unicode characters can occupy anywhere from <strong>1 to 4 bytes</strong>, constant-time character indexing (<code>s[0]</code>) is impossible and forbidden by the compiler. Use <code>.chars()</code> to iterate over Unicode scalar values, <code>.bytes()</code> for raw bytes, and <code>format!("{a}-{b}")</code> to combine strings without moving ownership.'
       },
       {
-        heading: 'Hash Maps and the Entry API',
-        body: '<code>HashMap&lt;K, V&gt;</code> maps keys to values. The <code>entry().or_insert()</code> pattern is the idiomatic way to insert or update a count in one lookup.',
-        code: 'use std::collections::HashMap;\nlet mut counts = HashMap::new();\nfor word in text.split_whitespace() {\n    *counts.entry(word).or_insert(0) += 1;\n}'
+        heading: 'Hash Maps & the Entry API',
+        body: '<code>HashMap&lt;K, V&gt;</code> lives in <code>std::collections::HashMap</code>. Inserting owned values like <code>String</code> moves them into the map. To insert a default value <em>only if a key is missing</em> and then update it in a single lookup, use <strong><code>map.entry(key).or_insert(default)</code></strong>. Crucially, <code>or_insert</code> returns a <strong>mutable reference (<code>&amp;mut V</code>)</strong> to the value stored inside the map — so you dereference it with <code>*</code> to mutate it in place.',
+        code: 'use std::collections::HashMap;\nlet mut counts = HashMap::new();\nfor word in text.split_whitespace() {\n    let count: &mut usize = counts.entry(word.to_string()).or_insert(0);\n    *count += 1; // dereference &mut usize to increment\n}',
+        callout: { type: 'tip', text: 'If you write <code>*counts.entry(k).or_insert(0) += 1;</code>, Rust looks up the key once instead of calling <code>contains_key</code> followed by <code>insert</code>.' }
       }
     ],
     quiz: [

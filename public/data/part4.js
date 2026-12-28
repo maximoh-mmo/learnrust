@@ -10,13 +10,14 @@ window.LEARN_RUST_PARTS.part4 = [
     tags: ['closures', 'Iterator', 'map', 'filter'],
     sections: [
       {
-        heading: 'Closures: Anonymous Functions That Capture Environment',
-        body: 'Closures (<code>|x| x + 1</code>) infer parameter/return types and capture surrounding variables automatically by borrowing immutably (<code>Fn</code>), borrowing mutably (<code>FnMut</code>), or taking ownership (<code>FnOnce</code> / <code>move</code>).'
+        heading: 'Closures & Capturing Rules (Fn, FnMut, FnOnce)',
+        body: 'Closures (<code>|x| x + 1</code>) are anonymous functions that infer parameter/return types and capture variables from their surrounding scope. Depending on how a closure uses captured values, it implements one or more of three traits:<br>• <strong><code>FnOnce</code></strong> — consumes/moves captured values out of its body, so it can be called <strong>at most once</strong>.<br>• <strong><code>FnMut</code></strong> — mutably borrows captured values and can be called repeatedly.<br>• <strong><code>Fn</code></strong> — immutably borrows (or captures nothing) and can be called repeatedly without mutation.<br>Adding the <strong><code>move</code></strong> keyword before a closure (<code>move || ...</code>) forces it to take ownership of captured values — essential when spawning threads.'
       },
       {
-        heading: 'Lazy Iterators',
-        body: 'Iterators do <strong>nothing</strong> until consumed by a consuming adapter like <code>.collect()</code>, <code>.sum()</code>, or <code>.fold()</code>. Chaining <code>.filter()</code>, <code>.map()</code>, and <code>.sum()</code> compiles down to loops as fast as hand-written C.',
-        code: 'let sum_even_squares: i32 = (1..=6)\n    .filter(|n| n % 2 == 0)\n    .map(|n| n * n)\n    .sum();'
+        heading: 'Lazy Iterators & Zero-Cost Pipelines',
+        body: 'An iterator implements the <code>Iterator</code> trait with a single core method, <code>next(&amp;mut self) -&gt; Option&lt;Self::Item&gt;</code>. Iterators are <strong>lazy</strong>: chaining adapters like <code>.filter()</code> and <code>.map()</code> does <em>no work at all</em> until a <strong>consuming adapter</strong> (such as <code>.collect()</code>, <code>.sum()</code>, or a <code>for</code> loop) pulls items through. Use <code>.iter()</code> to borrow elements (<code>&amp;T</code>), <code>.iter_mut()</code> to borrow mutably (<code>&amp;mut T</code>), or <code>.into_iter()</code> to consume and take ownership.',
+        code: 'let sum_even_squares: i32 = (1..=6)\n    .filter(|n| n % 2 == 0)\n    .map(|n| n * n)\n    .sum(); // consuming adapter executes the pipeline -> 56',
+        callout: { type: 'tip', text: 'Rust compiles iterator pipelines into tight machine-code loops with no heap allocations — matching the speed of hand-written imperative loops.' }
       }
     ],
     quiz: [
@@ -98,13 +99,18 @@ mod tests {
     tags: ['Cargo', 'workspaces', 'doc tests', 'pub use'],
     sections: [
       {
-        heading: 'Release Profiles & Workspaces',
-        body: 'Cargo tunes optimizations via <code>[profile.dev]</code> and <code>[profile.release]</code> in <code>Cargo.toml</code>. Large multi-crate projects share one <code>Cargo.lock</code> and <code>target/</code> directory using <strong>Cargo workspaces</strong>.'
+        heading: 'Release Profiles & Cargo Workspaces',
+        body: 'Cargo controls optimization levels through profiles in <code>Cargo.toml</code> (e.g. <code>[profile.dev]</code> defaults to <code>opt-level = 0</code> for fast builds, while <code>[profile.release]</code> defaults to <code>opt-level = 3</code> for speed). When a project splits into multiple crates, a <strong>Cargo workspace</strong> (<code>[workspace] members = [...]</code>) lets every member share a single <code>Cargo.lock</code> and compiled <code>target/</code> directory so shared dependencies are consistent and compiled only once.'
       },
       {
-        heading: 'Documentation Comments as Tests',
-        body: 'Use <code>///</code> doc comments to generate HTML docs via <code>cargo doc --open</code>. Code examples inside doc comments are automatically compiled and run by <code>cargo test</code> so docs never drift out of date!',
-        code: '/// Adds one to the number given.\n///\n/// # Examples\n/// ```\n/// assert_eq!(6, add_one(5));\n/// ```\npub fn add_one(x: i32) -> i32 { x + 1 }'
+        heading: 'Documentation Comments (/// and //!) as Tests',
+        body: 'Triple-slash <strong><code>///</code></strong> doc comments document the item that follows them (and generate HTML docs via <code>cargo doc --open</code>), while inner doc comments <strong><code>//!</code></strong> document the enclosing module or crate itself. Even better, fenced code examples inside doc comments are automatically compiled and run by <code>cargo test</code> as <strong>doc tests</strong>, keeping docs accurate.',
+        code: '//! Tiny math utilities.\n\n/// Adds one to the number given.\n///\n/// # Examples\n/// ```\n/// assert_eq!(6, add_one(5));\n/// ```\npub fn add_one(x: i32) -> i32 { x + 1 }'
+      },
+      {
+        heading: 'Clean Public APIs with pub use Re-Exports',
+        body: 'Your internal module structure rarely needs to match what external users type. Writing <strong><code>pub use internal::Widget;</code></strong> at the crate root (or top-level module) <strong>re-exports</strong> the item through a shorter, cleaner path so you can refactor internals freely without breaking callers.',
+        code: 'pub use self::kinds::PrimaryColor;\npub use self::utils::mix;'
       }
     ],
     quiz: [
@@ -223,12 +229,17 @@ mod tests {
     sections: [
       {
         heading: 'Box<T>: Heap Allocation & Recursive Types',
-        body: '<code>Box&lt;T&gt;</code> stores data on the heap while keeping a fixed-size pointer on the stack. This makes recursive types like cons lists and trees possible because the compiler knows their exact size.'
+        body: 'Smart pointers are structs that own data and usually implement two core traits: <strong><code>Deref</code></strong> (allowing them to behave like regular references via <code>*</code>) and <strong><code>Drop</code></strong> (running custom cleanup code automatically when they leave scope). The simplest smart pointer is <strong><code>Box&lt;T&gt;</code></strong>, which stores data on the heap behind a fixed-size stack pointer. This lets you define recursive types (like cons lists or trees) whose size would otherwise be infinite at compile time.',
+        code: 'enum List {\n    Cons(i32, Box<List>),\n    Nil,\n}'
       },
       {
-        heading: 'Rc<T> and RefCell<T>',
-        body: '<code>Rc&lt;T&gt;</code> enables single-threaded <strong>shared ownership</strong> via reference counting (<code>Rc::clone</code> only bumps the count). <code>RefCell&lt;T&gt;</code> moves borrow checking from compile time to runtime, enabling <strong>interior mutability</strong>.',
-        code: 'enum List {\n    Cons(i32, Box<List>),\n    Nil,\n}'
+        heading: 'Rc<T>: Single-Threaded Shared Ownership',
+        body: 'Sometimes a single value must have multiple owners (such as nodes in a graph). <strong><code>Rc&lt;T&gt;</code></strong> (Reference Counted) tracks how many handles exist to immutable data on a <strong>single thread</strong>; calling <code>Rc::clone(&amp;a)</code> simply increments the counter without deep-copying, and the value is dropped when the count hits zero. (To break reference cycles that leak memory, pair with <code>Weak&lt;T&gt;</code>.)'
+      },
+      {
+        heading: 'RefCell<T>: Interior Mutability',
+        body: '<strong><code>RefCell&lt;T&gt;</code></strong> enables <em>interior mutability</em> — mutating data even when you only hold an immutable reference. It enforces Rust’s exact borrowing rules at <strong>runtime</strong> instead of compile time: calling <code>.borrow()</code> gives an immutable guard, and <code>.borrow_mut()</code> gives a mutable guard. If you violate the rules (for example, holding two simultaneous <code>.borrow_mut()</code> guards), the program <strong>panics at runtime</strong>.',
+        callout: { type: 'important', text: 'Because <code>Rc&lt;T&gt;</code> and <code>RefCell&lt;T&gt;</code> are not thread-safe, use them only on a single thread. Chapter 16 introduces their thread-safe counterparts: <code>Arc&lt;T&gt;</code> and <code>Mutex&lt;T&gt;</code>.' }
       }
     ],
     quiz: [
@@ -327,12 +338,19 @@ mod tests {
     sections: [
       {
         heading: 'Spawning Threads & Joining',
-        body: 'Rust uses 1:1 OS threads via <code>std::thread::spawn</code>. Use <code>move ||</code> so spawned threads own the data they reference, and call <code>handle.join().unwrap()</code> to wait for completion.'
+        body: 'Rust uses 1:1 OS threads via <code>std::thread::spawn</code>. Because a spawned thread may outlive the current stack frame, use a <strong><code>move ||</code></strong> closure so the thread takes ownership of captured values. Call <code>handle.join().unwrap()</code> to wait for the thread to finish before <code>main</code> exits.',
+        code: 'let msg = String::from("hello");\nlet handle = std::thread::spawn(move || {\n    println!("{msg}");\n});\nhandle.join().unwrap();'
       },
       {
-        heading: 'Shared-State Concurrency with Arc<Mutex<T>>',
-        body: '<code>Rc&lt;T&gt;</code> is not thread-safe (not <code>Send</code>/<code>Sync</code>). Across threads, pair <strong><code>Arc&lt;T&gt;</code></strong> (Atomic Reference Counting) with <strong><code>Mutex&lt;T&gt;</code></strong> (mutual exclusion). Rust’s type system makes data races a <em>compile-time error</em>.',
-        code: 'let counter = Arc::new(Mutex::new(0));\nlet c = Arc::clone(&counter);\nlet handle = thread::spawn(move || {\n    let mut num = c.lock().unwrap();\n    *num += 1;\n});'
+        heading: 'Message Passing with mpsc Channels',
+        body: 'Instead of sharing memory directly, threads can communicate by passing owned values through a channel: <code>std::sync::mpsc::channel()</code>. <strong><code>mpsc</code></strong> stands for <strong>multiple producer, single consumer</strong> — you can clone the transmitter (<code>tx</code>) so many threads send messages into one receiver (<code>rx</code>).',
+        code: 'use std::sync::mpsc;\nlet (tx, rx) = mpsc::channel();\nstd::thread::spawn(move || { tx.send("ping").unwrap(); });\nprintln!("{}", rx.recv().unwrap());'
+      },
+      {
+        heading: 'Shared-State Concurrency: Arc<Mutex<T>>',
+        body: '<code>Rc&lt;T&gt;</code> and <code>RefCell&lt;T&gt;</code> are <em>not</em> thread-safe (they do not implement the <code>Send</code>/<code>Sync</code> marker traits). Across threads, pair <strong><code>Arc&lt;T&gt;</code></strong> (Atomic Reference Counting) with <strong><code>Mutex&lt;T&gt;</code></strong> (mutual exclusion). Calling <code>.lock().unwrap()</code> returns a <code>MutexGuard</code> smart pointer — and thanks to <code>Drop</code> (RAII), the lock is <strong>automatically unlocked when the guard goes out of scope</strong>.',
+        code: 'let counter = Arc::new(Mutex::new(0));\nlet c = Arc::clone(&counter);\nlet handle = thread::spawn(move || {\n    let mut num = c.lock().unwrap();\n    *num += 1;\n}); // MutexGuard drops here -> lock released automatically!',
+        callout: { type: 'important', text: 'In Rust edition 2021, avoid returning <code>*counter.lock().unwrap()</code> as the tail expression of the same block where <code>counter</code> is declared — bind it to a local variable first (<code>let result = *counter.lock().unwrap(); result</code>) so the guard drops before <code>counter</code>.' }
       }
     ],
     quiz: [

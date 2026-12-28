@@ -11,18 +11,24 @@ window.LEARN_RUST_PARTS.part1 = [
     sections: [
       {
         heading: 'How Rust Programs Compile',
-        body: 'Rust is an ahead-of-time compiled language: you compile source code into a standalone binary executable using <code>rustc</code>. Unlike scripting languages, you can hand the compiled binary to someone else and they do not need Rust installed to run it.',
-        code: 'fn main() {\n    println!("Hello, world!");\n}',
-        callout: { type: 'tip', text: 'Notice the exclamation mark in <code>println!</code> — it calls a Rust <strong>macro</strong>, not an ordinary function. Macros expand into code at compile time.' }
+        body: 'Rust is an <strong>ahead-of-time compiled</strong> language: you pass source files to <code>rustc</code> and it produces a standalone native executable binary. Unlike interpreted languages, you can distribute that binary directly and the user does not need Rust installed to run it. During compilation, <code>rustc</code> also checks types, memory safety, and borrowing rules so entire classes of bugs are caught before your code ever runs.',
+        code: 'fn main() {\n    println!("Hello, world!");\n}\n\n// Compile and run manually:\n// $ rustc main.rs\n// $ ./main',
+        callout: { type: 'tip', text: 'Notice the exclamation mark in <code>println!</code> — it invokes a Rust <strong>macro</strong>, not a regular function. Macros expand into generated Rust code at compile time, which is why <code>println!</code> can accept a variable number of arguments and validate format strings statically.' }
       },
       {
         heading: 'Anatomy of a Basic Program',
-        body: 'Every executable Rust program starts in <code>fn main()</code>. Statements end with semicolons (<code>;</code>), and blocks are wrapped in curly braces (<code>{}</code>). Rust style uses 4 spaces for indentation.'
+        body: 'Every executable binary starts in <code>fn main()</code>, which takes no parameters and returns nothing (the unit type <code>()</code>). Function bodies and blocks are wrapped in curly braces (<code>{}</code>), statements end with semicolons (<code>;</code>), and standard Rust formatting uses 4 spaces for indentation (automated by <code>rustfmt</code>).',
+        code: 'fn main() {\n    let language = "Rust";\n    println!("Hello, {language}!");\n}'
       },
       {
         heading: 'Cargo: Build System & Package Manager',
-        body: 'For real projects, you use <strong>Cargo</strong> instead of calling <code>rustc</code> directly. Cargo handles building, downloading dependencies (crates), running tests, and generating docs.',
-        code: 'cargo new hello_cargo\ncd hello_cargo\ncargo run       # compiles and runs\ncargo check     # fast compile check without binary\ncargo build --release'
+        body: 'Calling <code>rustc</code> directly only scales to tiny single-file programs. For real projects you use <strong>Cargo</strong>, which creates a standard layout: <code>Cargo.toml</code> (manifest describing package name, Rust <strong>edition</strong>, and dependencies), <code>Cargo.lock</code> (pinned exact versions for reproducible builds), <code>src/main.rs</code> (your code), and <code>target/</code> (build output).',
+        code: 'cargo new hello_cargo\ncd hello_cargo\ncargo check            # fast compile check, no binary produced\ncargo build            # compiles debug binary to target/debug/\ncargo run              # compiles (if needed) and runs\ncargo build --release  # optimized binary in target/release/',
+        callout: { type: 'tip', text: 'Get in the habit of running <code>cargo check</code> while iterating: because it skips linking the final executable, it is noticeably faster than <code>cargo build</code>.' }
+      },
+      {
+        heading: 'Editions & Tooling',
+        body: 'Rust ships backwards-compatible language <strong>editions</strong> (such as 2021 and 2024) configured in <code>Cargo.toml</code>. Built-in tools come standard alongside <code>rustc</code>: <code>cargo fmt</code> formats code consistently and <code>cargo clippy</code> catches common mistakes and unidiomatic patterns.'
       }
     ],
     quiz: [
@@ -81,17 +87,23 @@ window.LEARN_RUST_PARTS.part1 = [
     tags: ['let mut', 'match', 'Result', 'loop'],
     sections: [
       {
-        heading: 'Variables and Mutability Preview',
-        body: 'Variables are <strong>immutable by default</strong> in Rust. To change a value later, opt in explicitly with <code>mut</code>. You will also frequently see <code>String::new()</code> to construct an empty, growable UTF-8 string.'
+        heading: 'Variables, Mutability & Reading Input',
+        body: 'In Rust, variables are <strong>immutable by default</strong>. To modify a binding in place, opt in explicitly with <code>let mut</code>. In the classic guessing game, you create a growable, empty UTF-8 buffer using the associated function <code>String::new()</code> and pass a mutable reference (<code>&amp;mut guess</code>) into <code>io::stdin().read_line(...)</code>.',
+        code: 'use std::io;\n\nlet mut guess = String::new();\nio::stdin()\n    .read_line(&mut guess)\n    .expect("Failed to read line");'
       },
       {
         heading: 'Handling Potential Failure with Result',
-        body: 'Operations like parsing text into a number can fail, so Rust returns a <code>Result&lt;T, E&gt;</code> enum with two variants: <code>Ok(value)</code> and <code>Err(error)</code>. Ignoring a <code>Result</code> triggers a compiler warning — forcing you to think about errors early.',
-        code: 'let guess: u32 = match input.trim().parse() {\n    Ok(num) => num,\n    Err(_) => return,\n};'
+        body: 'Both reading input and parsing text into a number can fail, so Rust returns a <code>Result&lt;T, E&gt;</code> enum with two variants: <code>Ok(value)</code> for success and <code>Err(error)</code> for failure. Ignoring a <code>Result</code> produces a compiler warning. While prototyping you can call <code>.expect("message")</code> to crash loudly on errors, or use <code>match</code> to recover cleanly.',
+        code: '// .trim() strips leading/trailing whitespace and newlines (\\n, \\r\\n)\n// before .parse() converts the text into a u32:\nlet guess: u32 = match guess.trim().parse() {\n    Ok(num) => num,\n    Err(_) => {\n        println!("Please type a valid number.");\n        return;\n    }\n};',
+        callout: { type: 'important', text: 'Always call <code>.trim()</code> before <code>.parse()</code> on user input! Pressing Enter appends a newline (<code>\\n</code> or <code>\\r\\n</code>), which would otherwise make <code>.parse()</code> return <code>Err</code>.' }
+      },
+      {
+        heading: 'External Crates & Loops',
+        body: 'In <em>The Book</em>, the secret number comes from the external <code>rand</code> crate added under <code>[dependencies]</code> in <code>Cargo.toml</code>. A <code>loop { ... }</code> repeats guesses indefinitely, using <code>continue</code> to re-prompt on invalid input and <code>break</code> to exit once the player wins.'
       },
       {
         heading: 'Comparing Values with Ordering and match',
-        body: 'A <code>match</code> expression inspects a value against patterns (arms) and guarantees exhaustiveness — you must handle every possible case, such as <code>Ordering::Less</code>, <code>Ordering::Greater</code>, and <code>Ordering::Equal</code>.',
+        body: 'Calling <code>guess.cmp(&amp;secret)</code> returns a <code>std::cmp::Ordering</code> enum with three variants: <code>Ordering::Less</code>, <code>Ordering::Greater</code>, and <code>Ordering::Equal</code>. A <code>match</code> expression checks a value against each pattern (arm) and is strictly <strong>exhaustive</strong> — if you omit any variant, the compiler rejects the code.',
         code: 'use std::cmp::Ordering;\n\nfn check(guess: i32, secret: i32) -> &\'static str {\n    match guess.cmp(&secret) {\n        Ordering::Less => "Too small!",\n        Ordering::Greater => "Too big!",\n        Ordering::Equal => "You win!",\n    }\n}'
       }
     ],
@@ -186,17 +198,22 @@ mod tests {
     sections: [
       {
         heading: 'Mutability, Constants, and Shadowing',
-        body: '<strong>Immutable by default</strong> encourages clarity. Use <code>let mut x = 5;</code> to reassign the same variable, <code>const MAX: u32 = 100;</code> for compile-time constants (type annotation required), and <strong>shadowing</strong> (<code>let x = x + 1;</code>) to re-bind a name — even with a new type!'
+        body: 'Rust gives you three distinct ways to bind values:<br>• <strong>Immutable by default</strong> (<code>let x = 5;</code>) — prevents accidental mutation.<br>• <strong>Mutable variables</strong> (<code>let mut x = 5;</code>) — lets you reassign a new value of the <em>same type</em> in place.<br>• <strong>Constants</strong> (<code>const MAX: u32 = 100;</code>) — always immutable, require an explicit type annotation, and must be known at compile time.<br>• <strong>Shadowing</strong> (<code>let x = x.len();</code>) — declares a brand-new binding with the same name, which means you can transform a value and even <em>change its type</em>.',
+        code: 'let spaces = "   ";           // &str\nlet spaces = spaces.len();    // usize (shadowing changed the type!)'
       },
       {
-        heading: 'Statements vs. Expressions',
-        body: 'Rust is an expression-based language. Adding a semicolon turns an expression into a statement that evaluates to <code>()</code> (unit). That is why the last line of a function without a semicolon becomes its return value.',
-        code: 'fn plus_one(x: i32) -> i32 {\n    x + 1  // expression (no semicolon) -> returned\n}'
+        heading: 'Scalar & Compound Data Types',
+        body: 'Rust is statically typed. Its four scalar types are <strong>integers</strong> (<code>i32</code> default, <code>u32</code>, <code>i64</code>, <code>usize</code>, etc.), <strong>floating-point numbers</strong> (<code>f64</code> default, <code>f32</code>), <strong>booleans</strong> (<code>bool</code>), and <strong>characters</strong> (<code>char</code>, 4-byte Unicode scalar values). Its two primitive compound types are fixed-length <strong>tuples</strong> (mixed types, e.g. <code>(i32, f64, bool)</code>) and fixed-length <strong>arrays</strong> (single type, e.g. <code>[i32; 5]</code>).'
       },
       {
-        heading: 'Control Flow as Expressions',
-        body: '<code>if</code> conditions must be strictly <code>bool</code> (no truthy integers). Because <code>if</code> and <code>loop</code> are expressions, you can assign their result directly to a variable.',
-        code: 'let number = if condition { 5 } else { 6 };'
+        heading: 'Functions, Statements vs. Expressions',
+        body: 'Function parameters and return types must always be annotated. Inside a block, <strong>statements</strong> perform an action and return nothing (<code>()</code>, the unit type), whereas <strong>expressions</strong> evaluate to a value. Adding a semicolon turns an expression into a statement — that is why the final line of a function without a semicolon becomes its return value.',
+        code: 'fn plus_one(x: i32) -> i32 {\n    x + 1  // no semicolon -> expression -> returned!\n}\n// Writing `x + 1;` would evaluate to () and fail to compile.'
+      },
+      {
+        heading: 'Control Flow & Loops',
+        body: 'An <code>if</code> condition must be strictly <code>bool</code> — Rust never treats integers like <code>1</code> or <code>0</code> as truthy/falsy. Because <code>if</code> and <code>loop</code> are expressions, they can return values. Rust provides three loops: <code>loop</code> (infinite until <code>break</code>, can return a value via <code>break val</code>), <code>while</code> (conditional), and <code>for</code> (safe iteration over ranges like <code>1..=5</code> or collections).',
+        code: 'let number = if condition { 5 } else { 6 };\n\nfor n in 1..=3 {\n    println!("{n}");\n}'
       }
     ],
     quiz: [
@@ -280,18 +297,24 @@ mod tests {
     tags: ['ownership', 'borrow checker', 'references', 'slices'],
     sections: [
       {
-        heading: 'The Three Rules of Ownership',
-        body: '1. Each value in Rust has a single <strong>owner</strong>.<br>2. There can only be one owner at a time.<br>3. When the owner goes out of scope, the value is <strong>dropped</strong> (memory freed automatically — no garbage collector needed).',
-        callout: { type: 'important', text: 'Heap-allocated types like <code>String</code> and <code>Vec&lt;T&gt;</code> <strong>move</strong> on assignment. Stack-only primitives like <code>i32</code>, <code>bool</code>, and <code>char</code> implement <code>Copy</code>.' }
+        heading: 'Stack, Heap, and the Three Rules of Ownership',
+        body: 'Most languages either make you manually free memory (C/C++) or run a garbage collector at runtime (Java/Python/Go). Rust takes a third path — <strong>ownership</strong> checked entirely at compile time:<br>1. Each value in Rust has a single <strong>owner</strong>.<br>2. There can only be one owner at a time.<br>3. When the owner goes out of scope, the value is automatically <strong>dropped</strong> (memory freed).<br>Fixed-size values live cheaply on the <strong>stack</strong>; growable values like <code>String</code> and <code>Vec&lt;T&gt;</code> store their data on the <strong>heap</strong>.'
+      },
+      {
+        heading: 'Move Semantics vs. Copy & Clone',
+        body: 'Assigning a heap-owning value like <code>String</code> to another variable <strong>moves</strong> ownership rather than duplicating heap memory, invalidating the original variable so both cannot double-free it. Stack-only scalar types (<code>i32</code>, <code>f64</code>, <code>bool</code>, <code>char</code>) implement the <code>Copy</code> trait and are copied trivially instead. If you genuinely need a second deep copy of heap data, call <code>.clone()</code> explicitly.',
+        code: 'let s1 = String::from("hi");\nlet s2 = s1;          // s1 is MOVED into s2 (s1 is now invalid)\n// println!("{s1}");  // compile error E0382: borrow of moved value\n\nlet s3 = s2.clone();  // explicit deep copy; both s2 and s3 are valid'
       },
       {
         heading: 'References and Borrowing',
-        body: 'Instead of transferring ownership into a function, pass a reference: <code>&amp;T</code> for an immutable borrow, or <code>&amp;mut T</code> for a mutable borrow. At any given time, you may have either <strong>one mutable reference</strong> OR <strong>any number of immutable references</strong> — preventing data races at compile time.',
-        code: 'fn calculate_length(s: &String) -> usize {\n    s.len()\n} // s goes out of scope, but it does not own the String, so nothing is dropped.'
+        body: 'Passing values by ownership into every helper function would be tedious. Instead, pass a <strong>reference</strong> (borrowing without taking ownership): <code>&amp;T</code> for an immutable read-only borrow, or <code>&amp;mut T</code> for an exclusive mutable borrow.<br>The borrow checker enforces one core invariant: at any point where references overlap in use, you may have <strong>either one <code>&amp;mut T</code> OR any number of <code>&amp;T</code></strong> — never both. It also forbids <strong>dangling references</strong> (returning a reference to a local value that will be dropped).',
+        code: 'fn calculate_length(s: &String) -> usize {\n    s.len()\n} // s goes out of scope, does NOT own the String -> nothing is dropped.',
+        callout: { type: 'important', text: 'This aliasing rule eliminates data races and iterator invalidation at compile time — before your code ever executes.' }
       },
       {
-        heading: 'The Slice Type (&str, &[T])',
-        body: 'Slices reference a contiguous sequence of elements without taking ownership. String slices have type <code>&amp;str</code> — prefer <code>&amp;str</code> over <code>&amp;String</code> in function signatures so callers can pass either string literals or <code>String</code> references.'
+        heading: 'The Slice Type (&str and &[T])',
+        body: 'Slices borrow a contiguous portion of a collection or string without copying or taking ownership. A string literal like <code>"hello"</code> has type <code>&amp;str</code> (a slice pointing into the compiled binary). Always prefer <code>&amp;str</code> over <code>&amp;String</code> in function parameters: thanks to deref coercion, callers can pass either string literals or <code>&amp;String</code> references seamlessly.',
+        code: 'let nums = [10, 20, 30, 40];\nlet mid: &[i32] = &nums[1..3];  // borrows [20, 30]\n\nfn first_word(s: &str) -> &str {\n    s.split_whitespace().next().unwrap_or("")\n}'
       }
     ],
     quiz: [

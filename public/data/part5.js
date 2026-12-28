@@ -10,13 +10,18 @@ window.LEARN_RUST_PARTS.part5 = [
     tags: ['dyn Trait', 'encapsulation', 'polymorphism'],
     sections: [
       {
-        heading: 'Trait Objects for Dynamic Dispatch',
-        body: 'Unlike generics (static dispatch, homogeneous collections), <strong>trait objects</strong> like <code>Vec&lt;Box&lt;dyn Draw&gt;&gt;</code> let you store different concrete types implementing the same trait in one collection, dispatching calls dynamically at runtime.'
+        heading: 'Encapsulation Without Classes',
+        body: 'Rust does not have <code>class</code> inheritance, yet it supports encapsulation cleanly through <strong>modules</strong> and <strong>private-by-default struct fields</strong>. Keep internal fields private and expose only the intended public methods (<code>pub fn</code>) so callers can rely on stable invariants without mutating internal state directly.'
       },
       {
-        heading: 'Idiomatic State Pattern',
-        body: 'Rust supports both classic OOP state objects and <strong>type-state encoding</strong>, where invalid state transitions become compile-time errors instead of runtime checks.',
-        code: 'trait Draw {\n    fn draw(&self) -> String;\n}\nfn render(items: &[Box<dyn Draw>]) -> Vec<String> {\n    items.iter().map(|i| i.draw()).collect()\n}'
+        heading: 'Trait Objects (dyn Trait) for Dynamic Dispatch',
+        body: 'Generics (<code>Vec&lt;T&gt; where T: Draw</code>) use static dispatch and require every element to have the <em>exact same concrete type</em>. By contrast, a <strong>trait object</strong> like <code>Vec&lt;Box&lt;dyn Draw&gt;&gt;</code> can hold <strong>heterogeneous types</strong> implementing <code>Draw</code> in a single collection. Under the hood, a trait object is a <strong>fat pointer</strong> (one pointer to the data, one pointer to a <strong>vtable</strong> of method pointers), performing dynamic dispatch at runtime.',
+        code: 'trait Draw {\n    fn draw(&self) -> String;\n}\nfn render(items: &[Box<dyn Draw>]) -> Vec<String> {\n    items.iter().map(|i| i.draw()).collect()\n}',
+        callout: { type: 'tip', text: 'Prefer generics when you know the concrete type at compile time (zero overhead via monomorphization). Reach for <code>dyn Trait</code> when a collection must mix multiple concrete types at runtime.' }
+      },
+      {
+        heading: 'State Pattern & Type-State Encoding',
+        body: 'You can implement the classic OOP state pattern with a <code>Box&lt;dyn State&gt;</code> field inside a struct, swapping states at runtime. In idiomatic Rust, you often go one step further with <strong>type-state encoding</strong> (separate structs per state, like <code>DraftPost</code> → <code>PendingReviewPost</code> → <code>Post</code>), turning invalid state transitions into compile-time errors.'
       }
     ],
     quiz: [
@@ -123,13 +128,18 @@ mod tests {
     tags: ['patterns', 'guards', 'destructuring', '@'],
     sections: [
       {
-        heading: 'All the Places Patterns Can Be Used',
-        body: 'Patterns appear everywhere in Rust: <code>match</code> arms, <code>if let</code>, <code>while let</code>, <code>for</code> loops, <code>let</code> bindings, and function parameters.'
+        heading: 'Where Patterns Appear & Refutability',
+        body: 'Patterns are a first-class syntax used across Rust: <code>match</code> arms, <code>if let</code>, <code>while let</code>, <code>for</code> loops, <code>let</code> bindings, and function parameters. Patterns are either <strong>irrefutable</strong> (always match, like <code>let x = 5;</code>) or <strong>refutable</strong> (can fail to match, like <code>if let Some(x) = opt</code>).'
       },
       {
-        heading: 'Match Guards & Ranges',
-        body: 'Add extra conditions with match guards (<code>Some(x) if x &gt; 5 =&gt; ...</code>), match inclusive ranges (<code>1..=5</code>), ignore unused fields with <code>..</code>, and bind matched values with <code>@</code>.',
-        code: 'match msg {\n    Message::Hello { id: id_var @ 3..=7 } => format!("Range: {id_var}"),\n    Message::Hello { id } => format!("Other: {id}"),\n}'
+        heading: 'Destructuring & Ignoring with ..',
+        body: 'You can unpack structs, enums, and tuples directly inside a pattern. Use <code>_</code> to ignore a single value, or <strong><code>..</code></strong> to ignore all remaining fields in a struct or tuple so you only bind the values you care about.',
+        code: 'struct Point { x: i32, y: i32, z: i32 }\nlet p = Point { x: 1, y: 2, z: 3 };\nlet Point { x, .. } = p; // binds x = 1, ignores y and z'
+      },
+      {
+        heading: 'Ranges, OR Patterns, Guards & @ Bindings',
+        body: 'Rust gives you expressive tools for concise matching:<br>• <strong>OR patterns:</strong> <code>1 | 2 =&gt; ...</code> matches multiple literals.<br>• <strong>Inclusive ranges:</strong> <code>200..=299 =&gt; "ok"</code> matches a range of numbers or chars.<br>• <strong>Match guards:</strong> an extra <code>if</code> condition placed right after a pattern (e.g. <code>Some(x) if x &gt; 5 =&gt; ...</code>).<br>• <strong><code>@</code> bindings:</strong> test a value against a pattern <em>and</em> bind it to a variable in one step (e.g. <code>id @ 1..=10</code>).',
+        code: 'match msg {\n    Message::Hello { id: id_var @ 3..=7 } => format!("Range: {id_var}"),\n    Message::Hello { id } if id > 100 => format!("Large: {id}"),\n    Message::Hello { id } => format!("Other: {id}"),\n}'
       }
     ],
     quiz: [
@@ -221,12 +231,20 @@ mod tests {
     sections: [
       {
         heading: 'What unsafe Actually Allows',
-        body: 'An <code>unsafe</code> block does <strong>not</strong> disable the borrow checker! It unlocks five specific superpowers: dereferencing raw pointers, calling unsafe functions/FFI, accessing mutable statics, implementing unsafe traits, and reading union fields.'
+        body: 'Entering an <code>unsafe { ... }</code> block does <strong>not</strong> turn off the borrow checker or type system! Instead, it unlocks five specific low-level operations that the compiler cannot verify on its own: dereferencing raw pointers (<code>*const T</code> / <code>*mut T</code>), calling unsafe functions or C FFI, accessing/modifying mutable statics, implementing unsafe traits, and reading union fields. Keep unsafe blocks as small as possible behind safe abstractions.'
       },
       {
-        heading: 'Operator Overloading & Declarative Macros',
-        body: 'Implement traits from <code>std::ops</code> (like <code>Add</code>) to overload operators cleanly. With <code>macro_rules!</code>, you can define custom compile-time syntax like <code>vec!</code>.',
+        heading: 'Operator Overloading (std::ops) & Associated Types',
+        body: 'Traits in <code>std::ops</code> let you overload operators like <code>+</code> cleanly. Implementing <strong><code>std::ops::Add</code></strong> defines an associated type <code>type Output</code> and an <code>add(self, other)</code> method.',
         code: 'use std::ops::Add;\n#[derive(Debug, PartialEq)]\nstruct Point { x: i32, y: i32 }\nimpl Add for Point {\n    type Output = Point;\n    fn add(self, o: Point) -> Point { Point { x: self.x + o.x, y: self.y + o.y } }\n}'
+      },
+      {
+        heading: 'The Newtype Pattern & Orphan Rule',
+        body: 'Rust’s <em>orphan rule</em> prevents implementing an external trait on an external type (for example, implementing <code>fmt::Display</code> directly on <code>Vec&lt;String&gt;</code>). The idiomatic workaround is the <strong>newtype pattern</strong>: wrap the external type in a local single-field tuple struct (<code>struct Wrapper(Vec&lt;String&gt;);</code>) and implement the trait on <code>Wrapper</code> with zero runtime cost.'
+      },
+      {
+        heading: 'Function Pointers & Declarative Macros',
+        body: 'Regular functions can be passed as function pointers (<code>fn(i32) -&gt; i32</code>). When you need compile-time code generation (like <code>vec![1, 2, 3]</code>), declarative macros built with <code>macro_rules!</code> match syntax patterns and expand into Rust code during compilation.'
       }
     ],
     quiz: [
@@ -332,13 +350,18 @@ mod tests {
     tags: ['TcpListener', 'ThreadPool', 'HTTP', 'Drop'],
     sections: [
       {
-        heading: 'Building HTTP Responses Over TCP',
-        body: 'Rust’s standard library includes <code>std::net::TcpListener</code> and <code>TcpStream</code>. Reading the request line (e.g. <code>GET / HTTP/1.1</code>) lets you route requests and return properly formatted status lines, <code>Content-Length</code> headers, and bodies.'
+        heading: 'Listening on TCP & Parsing HTTP/1.1 Requests',
+        body: 'Rust’s standard library provides <code>std::net::TcpListener</code> and <code>TcpStream</code>. Bind to an address (e.g. <code>TcpListener::bind("127.0.0.1:7878")</code>), iterate over incoming connections, and read the request line (such as <code>GET / HTTP/1.1</code>) using <code>BufReader</code>. An HTTP/1.1 response consists of a status line, headers (like <code>Content-Length</code>), a mandatory <strong>blank line separator (<code>\\r\\n\\r\\n</code>)</strong>, and the response body.',
+        code: 'let response = format!(\n    "{status_line}\\r\\nContent-Length: {}\\r\\n\\r\\n{body}",\n    body.len()\n);'
       },
       {
-        heading: 'Bounded ThreadPool & Graceful Shutdown',
-        body: 'Spawning an unbounded thread per request invites DoS attacks. A <strong>ThreadPool</strong> spawns a fixed number of worker threads reading jobs from a shared <code>Arc&lt;Mutex&lt;mpsc::Receiver&lt;Job&gt;&gt;&gt;</code>. Dropping the sender in <code>impl Drop for ThreadPool</code> cleanly signals every worker to exit and join.',
-        code: 'let response = format!(\n    "{status_line}\\r\\nContent-Length: {}\\r\\n\\r\\n{body}",\n    body.len()\n);'
+        heading: 'Bounded ThreadPool Architecture',
+        body: 'Calling <code>thread::spawn</code> for every incoming request lets a burst of traffic exhaust OS threads and memory (a DoS vulnerability). Instead, a fixed-size <strong><code>ThreadPool</code></strong> spawns <code>N</code> worker threads once at startup. All workers share one receiving end of a channel wrapped in <code>Arc&lt;Mutex&lt;mpsc::Receiver&lt;Job&gt;&gt;&gt;</code>, where each job is a boxed closure (<code>Box&lt;dyn FnOnce() + Send + \'static&gt;</code>).'
+      },
+      {
+        heading: 'Graceful Shutdown with Drop',
+        body: 'When the <code>ThreadPool</code> goes out of scope, <strong><code>impl Drop for ThreadPool</code></strong> closes the channel by dropping the <code>Sender</code>. Each worker’s <code>recv()</code> call immediately returns <code>Err</code>, signaling the worker loop to break cleanly after finishing its current job. The pool then calls <code>.join()</code> on every worker thread so no in-flight request is abruptly killed.',
+        callout: { type: 'tip', text: 'This final project brings the whole Book together: ownership, <code>Result</code>, closures, trait objects (<code>Box&lt;dyn FnOnce()&gt;</code>), smart pointers (<code>Arc&lt;Mutex&lt;T&gt;&gt;</code>), channels (<code>mpsc</code>), and RAII cleanup (<code>Drop</code>).' }
       }
     ],
     quiz: [

@@ -11,12 +11,18 @@ window.LEARN_RUST_PARTS.part3 = [
     sections: [
       {
         heading: 'Recoverable vs. Unrecoverable Errors',
-        body: 'Use <code>panic!</code> only when a program encounters an unrecoverable bug or invalid invariant. For expected failures (missing files, bad input, network errors), return <code>Result&lt;T, E&gt;</code>.'
+        body: 'Rust splits errors into two clear categories:<br>• <strong>Unrecoverable errors (<code>panic!</code>)</strong> — bugs or broken invariants (like out-of-bounds indexing) where execution cannot safely continue.<br>• <strong>Recoverable errors (<code>Result&lt;T, E&gt;</code>)</strong> — expected failures (missing files, invalid input, network drops) that callers should inspect and handle.'
       },
       {
-        heading: 'Propagating Errors with ?',
-        body: 'The <code>?</code> operator unwraps an <code>Ok</code> value or returns the <code>Err</code> early from the current function (converting the error type via <code>From</code> if needed). It turns nested <code>match</code> pyramids into flat, readable code.',
-        code: 'fn parse_positive(s: &str) -> Result<u32, String> {\n    let n: i32 = s.trim().parse().map_err(|e| format!("{e}"))?;\n    if n <= 0 {\n        return Err("number must be positive".to_string());\n    }\n    Ok(n as u32)\n}'
+        heading: 'unwrap() vs. expect()',
+        body: 'When prototyping or when you can prove an operation cannot fail, <code>.unwrap()</code> extracts the <code>Ok</code> value or panics with a generic message. Prefer <strong><code>.expect("clear reason")</code></strong> over <code>.unwrap()</code> because it documents your invariant and prints your custom message if the assumption ever breaks.',
+        code: 'let port: u16 = "8080".parse().expect("hardcoded port must be valid");'
+      },
+      {
+        heading: 'Propagating Errors with ? and map_err',
+        body: 'The <strong><code>?</code> operator</strong> eliminates nested <code>match</code> pyramids. On <code>Ok(v)</code> it unwraps to <code>v</code>; on <code>Err(e)</code> it returns <code>Err(e.into())</code> early from the enclosing function (converting error types via the <code>From</code> trait if implemented). When the error types do not implement <code>From</code>, convert them explicitly with <strong><code>.map_err(...)</code></strong> before applying <code>?</code>.',
+        code: 'fn parse_positive(s: &str) -> Result<u32, String> {\n    let n: i32 = s.trim().parse().map_err(|e| format!("{e}"))?;\n    if n <= 0 {\n        return Err("number must be positive".to_string());\n    }\n    Ok(n as u32)\n}',
+        callout: { type: 'tip', text: 'The <code>?</code> operator also works inside functions returning <strong><code>Option&lt;T&gt;</code></strong>: on <code>Some(v)</code> it yields <code>v</code>, and on <code>None</code> it returns <code>None</code> early.' }
       }
     ],
     quiz: [
@@ -105,16 +111,19 @@ mod tests {
     sections: [
       {
         heading: 'Generics & Monomorphization',
-        body: 'Generics (<code>fn largest&lt;T: PartialOrd&gt;(list: &amp;[T]) -&gt; &amp;T</code>) let you write type-independent algorithms. Rust performs <strong>monomorphization</strong> at compile time, generating specialized machine code for each concrete type with zero runtime overhead.'
+        body: 'Generics let you write reusable structs, enums, and functions over placeholder types like <code>T</code> (for example, <code>Option&lt;T&gt;</code> and <code>Result&lt;T, E&gt;</code>). Crucially, generics carry <strong>zero runtime performance cost</strong>: Rust performs <strong>monomorphization</strong> at compile time, generating concrete machine code for each specific type you actually use.',
+        code: 'fn largest<T: PartialOrd>(list: &[T]) -> &T {\n    let mut best = &list[0];\n    for item in list {\n        if item > best { best = item; }\n    }\n    best\n}'
       },
       {
-        heading: 'Traits: Shared Behavior',
-        body: 'Traits define capabilities (like interfaces in other languages). You can constrain generic types using trait bounds (<code>T: Display + Clone</code>) or <code>where</code> clauses, and even provide default method implementations.'
+        heading: 'Traits: Shared Behavior & Bounds',
+        body: 'A <strong>trait</strong> defines shared behavior (similar to an interface). You can constrain generic types with <strong>trait bounds</strong> — such as <code>T: PartialOrd</code> to enable <code>&gt;</code>/<code>&lt;</code> comparisons, or <code>T: Display + Clone</code> — using either inline bounds, <code>impl Trait</code> shorthand, or a cleaner <code>where</code> clause.',
+        code: 'trait Summary {\n    fn summarize(&self) -> String;\n}\n\nfn notify(item: &impl Summary) {\n    println!("Breaking: {}", item.summarize());\n}'
       },
       {
-        heading: 'Lifetimes: Preventing Dangling References',
-        body: 'Lifetime annotations like <code>\'a</code> do <em>not</em> change how long values live — they describe the relationship between input and output reference lifetimes so the borrow checker can prove references stay valid.',
-        code: 'fn longest<\'a>(x: &\'a str, y: &\'a str) -> &\'a str {\n    if x.len() >= y.len() { x } else { y }\n}'
+        heading: 'Lifetimes: Relating Borrow Scopes',
+        body: 'Every reference in Rust has a lifetime — the scope for which it is valid. Most of the time <strong>lifetime elision rules</strong> let the compiler infer them automatically. When a function returns a reference that could come from multiple inputs, you add an explicit annotation like <code>\'a</code>. Lifetimes do <em>not</em> change how long values live at runtime — they simply tell the borrow checker that the returned reference stays valid as long as both inputs do.',
+        code: 'fn longest<\'a>(x: &\'a str, y: &\'a str) -> &\'a str {\n    if x.len() >= y.len() { x } else { y }\n}',
+        callout: { type: 'important', text: 'The special lifetime <code>\'static</code> means a reference can live for the entire duration of the program (for example, string literals baked into the binary).' }
       }
     ],
     quiz: [
@@ -204,13 +213,18 @@ mod tests {
     tags: ['#[test]', 'assert_eq!', 'should_panic', 'cfg(test)'],
     sections: [
       {
-        heading: 'Built-In Test Harness',
-        body: 'Rust has first-class testing built into <code>cargo test</code>. Mark functions with <code>#[test]</code> inside a <code>#[cfg(test)] mod tests</code> block so test code is excluded from normal release builds.'
+        heading: 'Built-In Test Harness & #[cfg(test)]',
+        body: 'Rust includes a full test runner via <code>cargo test</code>. Unit tests live alongside your code inside a module marked <strong><code>#[cfg(test)]</code></strong>, which tells <code>rustc</code> to compile that module <em>only</em> when running tests — keeping test code out of normal release binaries. Individual test functions are marked with <code>#[test]</code>. Integration tests live in a top-level <code>tests/</code> directory and only call your public API.'
       },
       {
         heading: 'Assertions & Expected Panics',
-        body: 'Use <code>assert!</code>, <code>assert_eq!</code>, and <code>assert_ne!</code> to verify behavior. For error paths that must panic, annotate with <code>#[should_panic(expected = "...")]</code>.',
+        body: 'Use <code>assert!(cond)</code> for boolean checks, <strong><code>assert_eq!(left, right)</code></strong> when you want both values printed on mismatch, and <code>assert_ne!(a, b)</code> for inequality. To test error paths that must panic, annotate the test with <code>#[should_panic(expected = "...")]</code> to verify the panic message contains that substring.',
         code: '#[test]\n#[should_panic(expected = "greater than 100")]\nfn rejects_large_guess() {\n    Guess::new(200);\n}'
+      },
+      {
+        heading: 'Returning Result<(), E> from Tests',
+        body: 'A <code>#[test]</code> function does not have to return <code>()</code> and panic on failure. It can also return <strong><code>Result&lt;(), E&gt;</code></strong>: returning <code>Ok(())</code> passes the test, returning <code>Err(e)</code> fails it, and you can use the <code>?</code> operator right inside the test body.',
+        code: '#[test]\nfn parses_valid_number() -> Result<(), String> {\n    let n: i32 = "42".parse().map_err(|e| format!("{e}"))?;\n    assert_eq!(n, 42);\n    Ok(())\n}'
       }
     ],
     quiz: [
@@ -305,12 +319,13 @@ mod tests {
     sections: [
       {
         heading: 'Separating main.rs and lib.rs',
-        body: 'In idiomatic Rust CLIs (like <em>minigrep</em> from The Book), keep <code>main.rs</code> tiny: parse args into a <code>Config</code> struct, call <code>run(config)</code> in <code>lib.rs</code>, print errors to <code>stderr</code> via <code>eprintln!</code>, and exit with a non-zero status code.'
+        body: 'In idiomatic Rust CLIs (like <em>minigrep</em> from <em>The Book</em>), keep <code>src/main.rs</code> thin so it only handles process plumbing:<br>• Parse command-line arguments from <code>std::env::args()</code> into a <code>Config</code> struct (plus optional flags from environment variables via <code>std::env::var</code>).<br>• Call <code>minigrep::run(config)</code> in <code>src/lib.rs</code>, where core logic is directly unit-testable and reusable.<br>• Write errors to <strong><code>stderr</code> via <code>eprintln!</code></strong> (keeping piped <code>stdout</code> clean) and exit with <code>std::process::exit(1)</code>.'
       },
       {
-        heading: 'Writing Testable Core Logic',
-        body: 'Pure functions like <code>search&lt;\'a&gt;(query: &amp;str, contents: &amp;\'a str) -&gt; Vec&lt;&amp;\'a str&gt;</code> require no filesystem access, making them trivial to test with TDD.',
-        code: 'fn search<\'a>(query: &str, contents: &\'a str) -> Vec<&\'a str> {\n    contents.lines().filter(|l| l.contains(query)).collect()\n}'
+        heading: 'Writing Testable Core Logic with TDD',
+        body: 'By keeping file I/O (<code>fs::read_to_string</code>) separate from text matching, functions like <code>search&lt;\'a&gt;(query: &amp;str, contents: &amp;\'a str) -&gt; Vec&lt;&amp;\'a str&gt;</code> are completely pure and trivial to drive with unit tests. Note the lifetime <code>\'a</code>: every returned line slice borrows directly from <code>contents</code>, not <code>query</code>.',
+        code: 'fn search<\'a>(query: &str, contents: &\'a str) -> Vec<&\'a str> {\n    contents.lines().filter(|l| l.contains(query)).collect()\n}',
+        callout: { type: 'tip', text: 'For case-insensitive matching, call <code>query.to_lowercase()</code> once before iterating, then compare against <code>line.to_lowercase().contains(&amp;query)</code>.' }
       }
     ],
     quiz: [
