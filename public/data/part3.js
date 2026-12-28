@@ -23,6 +23,10 @@ window.LEARN_RUST_PARTS.part3 = [
         body: 'The <strong><code>?</code> operator</strong> eliminates nested <code>match</code> pyramids. On <code>Ok(v)</code> it unwraps to <code>v</code>; on <code>Err(e)</code> it returns <code>Err(e.into())</code> early from the enclosing function (converting error types via the <code>From</code> trait if implemented). When the error types do not implement <code>From</code>, convert them explicitly with <strong><code>.map_err(...)</code></strong> before applying <code>?</code>.',
         code: 'fn parse_positive(s: &str) -> Result<u32, String> {\n    let n: i32 = s.trim().parse().map_err(|e| format!("{e}"))?;\n    if n <= 0 {\n        return Err("number must be positive".to_string());\n    }\n    Ok(n as u32)\n}',
         callout: { type: 'tip', text: 'The <code>?</code> operator also works inside functions returning <strong><code>Option&lt;T&gt;</code></strong>: on <code>Some(v)</code> it yields <code>v</code>, and on <code>None</code> it returns <code>None</code> early.' }
+      },
+      {
+        heading: 'When to Panic vs. Return Result',
+        body: 'In production libraries, default to returning <code>Result&lt;T, E&gt;</code> so callers decide how to recover. Reserve <code>panic!</code> for truly impossible states, broken invariants inside tests/prototypes, or contracts where continuing could corrupt data. Using custom error enums (or traits like <code>std::error::Error</code>) lets callers match specific failure cases cleanly.'
       }
     ],
     quiz: [
@@ -225,6 +229,10 @@ mod tests {
         heading: 'Returning Result<(), E> from Tests',
         body: 'A <code>#[test]</code> function does not have to return <code>()</code> and panic on failure. It can also return <strong><code>Result&lt;(), E&gt;</code></strong>: returning <code>Ok(())</code> passes the test, returning <code>Err(e)</code> fails it, and you can use the <code>?</code> operator right inside the test body.',
         code: '#[test]\nfn parses_valid_number() -> Result<(), String> {\n    let n: i32 = "42".parse().map_err(|e| format!("{e}"))?;\n    assert_eq!(n, 42);\n    Ok(())\n}'
+      },
+      {
+        heading: 'Running & Filtering Tests',
+        body: 'By default, <code>cargo test</code> runs tests in parallel and captures output from passing tests. Useful flags include <code>cargo test name_part</code> (filter by name), <code>cargo test -- --show-output</code> (print stdout even on pass), and <code>cargo test -- --test-threads=1</code> (run sequentially when sharing state). You can mark slow tests with <code>#[ignore]</code> and run them on demand via <code>cargo test -- --ignored</code>.'
       }
     ],
     quiz: [
@@ -326,6 +334,11 @@ mod tests {
         body: 'By keeping file I/O (<code>fs::read_to_string</code>) separate from text matching, functions like <code>search&lt;\'a&gt;(query: &amp;str, contents: &amp;\'a str) -&gt; Vec&lt;&amp;\'a str&gt;</code> are completely pure and trivial to drive with unit tests. Note the lifetime <code>\'a</code>: every returned line slice borrows directly from <code>contents</code>, not <code>query</code>.',
         code: 'fn search<\'a>(query: &str, contents: &\'a str) -> Vec<&\'a str> {\n    contents.lines().filter(|l| l.contains(query)).collect()\n}',
         callout: { type: 'tip', text: 'For case-insensitive matching, call <code>query.to_lowercase()</code> once before iterating, then compare against <code>line.to_lowercase().contains(&amp;query)</code>.' }
+      },
+      {
+        heading: 'Environment Variables & Struct Constructors',
+        body: 'Rather than scattering argument parsing inside <code>main()</code>, define a <code>Config::build(args)</code> associated function that returns <code>Result&lt;Config, &amp;\'static str&gt;</code>. Read optional configuration flags like <code>IGNORE_CASE</code> with <code>std::env::var("IGNORE_CASE").is_ok()</code> so users can toggle behavior without changing CLI arguments.',
+        code: 'let ignore_case = std::env::var("IGNORE_CASE").is_ok();\n\n// Usage:\n// IGNORE_CASE=1 cargo run -- rust poem.txt'
       }
     ],
     quiz: [

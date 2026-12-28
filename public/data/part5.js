@@ -140,6 +140,10 @@ mod tests {
         heading: 'Ranges, OR Patterns, Guards & @ Bindings',
         body: 'Rust gives you expressive tools for concise matching:<br>• <strong>OR patterns:</strong> <code>1 | 2 =&gt; ...</code> matches multiple literals.<br>• <strong>Inclusive ranges:</strong> <code>200..=299 =&gt; "ok"</code> matches a range of numbers or chars.<br>• <strong>Match guards:</strong> an extra <code>if</code> condition placed right after a pattern (e.g. <code>Some(x) if x &gt; 5 =&gt; ...</code>).<br>• <strong><code>@</code> bindings:</strong> test a value against a pattern <em>and</em> bind it to a variable in one step (e.g. <code>id @ 1..=10</code>).',
         code: 'match msg {\n    Message::Hello { id: id_var @ 3..=7 } => format!("Range: {id_var}"),\n    Message::Hello { id } if id > 100 => format!("Large: {id}"),\n    Message::Hello { id } => format!("Other: {id}"),\n}'
+      },
+      {
+        heading: 'while let Conditional Loops & Parameter Patterns',
+        body: '<strong><code>while let</code></strong> keeps looping as long as a pattern continues to match — perfect for draining a stack or channel (<code>while let Some(top) = stack.pop() { ... }</code>). You can even destructure tuples or structs right inside function parameters (<code>fn print_coords(&(x, y): &amp;(i32, i32))</code>).'
       }
     ],
     quiz: [

@@ -59,7 +59,7 @@ window.LEARN_RUST_TESTS = [
       },
       {
         q: 'What is the default visibility of items inside a Rust module?',
-        options: ['Public to the crate', 'Private to the module', 'Public to child modules only? No — private to outside modules', 'Public to all crates'],
+        options: ['Public to the crate', 'Private to the module', 'Read-only across all modules', 'Public to all crates'],
         answer: 1,
         explain: 'Items are private by default; mark them `pub` to expose them to parent/external modules.'
       },

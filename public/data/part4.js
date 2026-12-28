@@ -18,6 +18,10 @@ window.LEARN_RUST_PARTS.part4 = [
         body: 'An iterator implements the <code>Iterator</code> trait with a single core method, <code>next(&amp;mut self) -&gt; Option&lt;Self::Item&gt;</code>. Iterators are <strong>lazy</strong>: chaining adapters like <code>.filter()</code> and <code>.map()</code> does <em>no work at all</em> until a <strong>consuming adapter</strong> (such as <code>.collect()</code>, <code>.sum()</code>, or a <code>for</code> loop) pulls items through. Use <code>.iter()</code> to borrow elements (<code>&amp;T</code>), <code>.iter_mut()</code> to borrow mutably (<code>&amp;mut T</code>), or <code>.into_iter()</code> to consume and take ownership.',
         code: 'let sum_even_squares: i32 = (1..=6)\n    .filter(|n| n % 2 == 0)\n    .map(|n| n * n)\n    .sum(); // consuming adapter executes the pipeline -> 56',
         callout: { type: 'tip', text: 'Rust compiles iterator pipelines into tight machine-code loops with no heap allocations — matching the speed of hand-written imperative loops.' }
+      },
+      {
+        heading: 'Choosing Between Loops and Iterators',
+        body: 'Both styles are idiomatic in Rust. Prefer <strong>iterator pipelines</strong> when transforming, filtering, or folding sequences cleanly (<code>filter</code> → <code>map</code> → <code>collect</code> / <code>sum</code>), and reach for explicit <code>for</code> loops when you need complex early exits, multiple mutable accumulators, or side effects that read more clearly step-by-step.'
       }
     ],
     quiz: [
@@ -111,6 +115,10 @@ mod tests {
         heading: 'Clean Public APIs with pub use Re-Exports',
         body: 'Your internal module structure rarely needs to match what external users type. Writing <strong><code>pub use internal::Widget;</code></strong> at the crate root (or top-level module) <strong>re-exports</strong> the item through a shorter, cleaner path so you can refactor internals freely without breaking callers.',
         code: 'pub use self::kinds::PrimaryColor;\npub use self::utils::mix;'
+      },
+      {
+        heading: 'Publishing & Semantic Versioning',
+        body: 'Before publishing to <code>crates.io</code> with <code>cargo publish</code>, ensure <code>Cargo.toml</code> includes metadata (<code>description</code>, <code>license</code>, and a unique package <code>name</code>). Cargo relies on <strong>SemVer</strong> (<code>MAJOR.MINOR.PATCH</code>): bump PATCH for bug fixes, MINOR for backwards-compatible features, and MAJOR for breaking API changes.'
       }
     ],
     quiz: [
