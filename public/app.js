@@ -200,7 +200,7 @@
 
   function parseHash() {
     const hash = location.hash || '#/';
-    const chMatch = hash.match(/^#\/chapter\/(\d+)(?:\/(lesson|quiz|ide))?/);
+    const chMatch = hash.match(/^#\/chapter\/(\d+)(?:\/(lesson|quiz|ide|summary))?/);
     if (chMatch) {
       const id = Number(chMatch[1]);
       if (CHAPTERS.some((c) => c.id === id)) {
@@ -332,13 +332,19 @@
 
       <div class="tabs" role="tablist">
         <button class="tab-btn ${tab === 'lesson' ? 'active' : ''}" data-tab="lesson">
-          📖 Lesson ${lessonDone ? '<span class="tab-check">✓</span>' : ''}
+          <span class="step-num">1</span> Lesson ${lessonDone ? '<span class="tab-check">✓</span>' : ''}
         </button>
+        <span class="tab-sep" aria-hidden="true">›</span>
         <button class="tab-btn ${tab === 'quiz' ? 'active' : ''}" data-tab="quiz">
-          🧠 Quiz (${ch.quiz.length}) ${quizState?.passed ? '<span class="tab-check">✓</span>' : ''}
+          <span class="step-num">2</span> Quiz (${ch.quiz.length}) ${quizState?.passed ? '<span class="tab-check">✓</span>' : ''}
         </button>
+        <span class="tab-sep" aria-hidden="true">›</span>
         <button class="tab-btn ${tab === 'ide' ? 'active' : ''}" data-tab="ide">
-          ⚡ Rustlings IDE ${exState?.passed ? '<span class="tab-check">✓</span>' : ''}
+          <span class="step-num">3</span> Rustlings IDE ${exState?.passed ? '<span class="tab-check">✓</span>' : ''}
+        </button>
+        <span class="tab-sep" aria-hidden="true">›</span>
+        <button class="tab-btn ${tab === 'summary' ? 'active' : ''}" data-tab="summary">
+          <span class="step-num">4</span> Summary ${(lessonDone && quizState?.passed && exState?.passed) ? '<span class="tab-check">✓</span>' : ''}
         </button>
       </div>
 
@@ -371,7 +377,8 @@
     const body = document.getElementById('tabBody');
     if (tab === 'lesson') renderLessonTab(body, ch);
     else if (tab === 'quiz') renderQuizTab(body, ch);
-    else renderIdeTab(body, ch);
+    else if (tab === 'ide') renderIdeTab(body, ch);
+    else renderSummaryTab(body, ch);
   }
 
   function renderLessonTab(container, ch) {
@@ -516,9 +523,20 @@
   }
 
   function renderQuizTab(container, ch) {
-    container._onCta = () => navigate({ type: 'chapter', id: ch.id, tab: 'ide' });
+    const quizWrap = document.createElement('div');
+    const footer = document.createElement('div');
+    footer.className = 'lesson-footer';
+    footer.innerHTML = `
+      <button class="btn" id="quizBackLessonBtn">← Back to Lesson</button>
+      <button class="btn btn-primary" id="quizNextIdeBtn">Continue to Rustlings IDE →</button>
+    `;
+    container.innerHTML = '';
+    container.appendChild(quizWrap);
+    container.appendChild(footer);
+
+    quizWrap._onCta = () => navigate({ type: 'chapter', id: ch.id, tab: 'ide' });
     renderQuizUI(
-      container,
+      quizWrap,
       ch.quiz,
       state.quizzes[ch.id],
       (score, total) => {
@@ -530,8 +548,15 @@
         saveState();
         renderSidebar();
       },
-      'Open IDE Exercise →'
+      'Continue to Rustlings IDE →'
     );
+
+    document.getElementById('quizBackLessonBtn').addEventListener('click', () => {
+      navigate({ type: 'chapter', id: ch.id, tab: 'lesson' });
+    });
+    document.getElementById('quizNextIdeBtn').addEventListener('click', () => {
+      navigate({ type: 'chapter', id: ch.id, tab: 'ide' });
+    });
   }
 
   function renderIdeTab(container, ch) {
@@ -581,10 +606,21 @@
         </div>
 
         <div id="hintsContainer"></div>
+
+        <div class="lesson-footer">
+          <button class="btn" id="ideBackQuizBtn">← Back to Quiz</button>
+          <button class="btn btn-primary" id="ideNextSummaryBtn">Continue to Summary →</button>
+        </div>
       </div>
     `;
 
     const editor = document.getElementById('codeEditor');
+    document.getElementById('ideBackQuizBtn').addEventListener('click', () => {
+      navigate({ type: 'chapter', id: ch.id, tab: 'quiz' });
+    });
+    document.getElementById('ideNextSummaryBtn').addEventListener('click', () => {
+      navigate({ type: 'chapter', id: ch.id, tab: 'summary' });
+    });
     const runBtn = document.getElementById('runCodeBtn');
     const statusEl = document.getElementById('outputStatus');
     const bodyEl = document.getElementById('outputBody');
@@ -710,6 +746,95 @@
         runBtn.disabled = false;
       }
     });
+  }
+
+  function renderSummaryTab(container, ch) {
+    const lessonDone = Boolean(state.lessonsRead[ch.id]);
+    const quizState = state.quizzes[ch.id];
+    const exState = state.exercises[ch.id];
+    const allDone = lessonDone && quizState?.passed && exState?.passed;
+    const nextCh = CHAPTERS.find((c) => c.id === ch.id + 1);
+    const testAfter = TESTS.find((t) => t.afterChapter === ch.id);
+
+    const takeaways = (ch.summary && ch.summary.length)
+      ? ch.summary
+      : ch.sections.map((s) => {
+          const plain = String(s.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          const firstSentence = (plain.match(/^[^.!?]+[.!?]/) || [plain])[0];
+          return `<strong>${esc(s.heading)}:</strong> ${esc(firstSentence)}`;
+        });
+
+    container.innerHTML = `
+      <div class="quiz-summary ${allDone ? 'passed' : ''}">
+        <div>
+          <strong>${allDone ? `✓ Chapter ${ch.id} Complete!` : `Chapter ${ch.id} Recap`}</strong>
+          <div style="color:var(--text-muted);font-size:0.9rem;margin-top:2px;">
+            ${allDone
+              ? 'You finished the lesson, passed the quiz, and solved the Rustlings task.'
+              : 'Review your progress and key takeaways before moving on.'}
+          </div>
+        </div>
+        ${testAfter
+          ? `<button class="btn btn-primary" id="summaryMilestoneBtn">★ ${esc(testAfter.title)} →</button>`
+          : (nextCh ? `<button class="btn btn-primary" id="summaryNextChBtn">Next: Ch. ${nextCh.id} · ${esc(nextCh.title)} →</button>` : `<button class="btn btn-primary" id="summaryHomeBtn">Back to Roadmap →</button>`)}
+      </div>
+
+      <div class="stats-grid" style="margin-bottom:18px;">
+        <div class="stat-card">
+          <div class="stat-label">1. Lesson</div>
+          <div class="stat-value" style="font-size:1.15rem;color:${lessonDone ? 'var(--success)' : 'var(--text-muted)'};">
+            ${lessonDone ? '✓ Completed' : 'Not read yet'}
+          </div>
+          ${!lessonDone ? `<button class="btn btn-sm" style="margin-top:10px;" id="sumGoLesson">Open Lesson →</button>` : ''}
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">2. Chapter Quiz</div>
+          <div class="stat-value" style="font-size:1.15rem;color:${quizState?.passed ? 'var(--success)' : 'var(--text-muted)'};">
+            ${quizState ? `${quizState.score}/${quizState.total} ${quizState.passed ? '✓ Passed' : ''}` : 'Not taken'}
+          </div>
+          ${!quizState?.passed ? `<button class="btn btn-sm" style="margin-top:10px;" id="sumGoQuiz">Take Quiz →</button>` : ''}
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">3. Rustlings IDE</div>
+          <div class="stat-value" style="font-size:1.15rem;color:${exState?.passed ? 'var(--success)' : 'var(--text-muted)'};">
+            ${exState?.passed ? '✓ Solved' : 'Not solved yet'}
+          </div>
+          ${!exState?.passed ? `<button class="btn btn-sm" style="margin-top:10px;" id="sumGoIde">Open IDE →</button>` : ''}
+        </div>
+      </div>
+
+      <article class="lesson-section">
+        <h2>Key Takeaways</h2>
+        <ul class="summary-list">
+          ${takeaways.map((t) => `<li>${t}</li>`).join('')}
+        </ul>
+        <div class="tag-row" style="margin-top:14px;">
+          <span style="font-size:0.82rem;color:var(--text-muted);">Core concepts:</span>
+          ${(ch.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        </div>
+      </article>
+
+      <div class="lesson-footer">
+        <button class="btn" id="summaryBackIdeBtn">← Back to Rustlings IDE</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${testAfter ? `<button class="btn btn-primary" id="summaryFooterMilestoneBtn">★ ${esc(testAfter.title)} →</button>` : ''}
+          ${nextCh ? `<button class="btn ${testAfter ? '' : 'btn-primary'}" id="summaryFooterNextBtn">Next: Ch. ${nextCh.id}: ${esc(nextCh.title)} →</button>` : ''}
+          ${!nextCh && !testAfter ? `<button class="btn btn-primary" id="summaryFooterHomeBtn">Back to Roadmap →</button>` : ''}
+        </div>
+      </div>
+    `;
+
+    const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+    bind('sumGoLesson', () => navigate({ type: 'chapter', id: ch.id, tab: 'lesson' }));
+    bind('sumGoQuiz', () => navigate({ type: 'chapter', id: ch.id, tab: 'quiz' }));
+    bind('sumGoIde', () => navigate({ type: 'chapter', id: ch.id, tab: 'ide' }));
+    bind('summaryBackIdeBtn', () => navigate({ type: 'chapter', id: ch.id, tab: 'ide' }));
+    bind('summaryNextChBtn', () => nextCh && navigate({ type: 'chapter', id: nextCh.id, tab: 'lesson' }));
+    bind('summaryFooterNextBtn', () => nextCh && navigate({ type: 'chapter', id: nextCh.id, tab: 'lesson' }));
+    bind('summaryMilestoneBtn', () => testAfter && navigate({ type: 'test', id: testAfter.id }));
+    bind('summaryFooterMilestoneBtn', () => testAfter && navigate({ type: 'test', id: testAfter.id }));
+    bind('summaryHomeBtn', () => navigate({ type: 'home' }));
+    bind('summaryFooterHomeBtn', () => navigate({ type: 'home' }));
   }
 
   function renderTest(main, testObj) {
