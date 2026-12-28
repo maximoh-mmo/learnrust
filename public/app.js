@@ -1,0 +1,890 @@
+(function () {
+  'use strict';
+
+  const STORAGE_KEY = 'learnrust_state_v1';
+  const CHAPTERS = window.LEARN_RUST_CHAPTERS || [];
+  const TESTS = window.LEARN_RUST_TESTS || [];
+
+  const ERROR_TIPS_GLOBAL = {
+    E0382: 'Ownership error: this value was moved earlier. Try borrowing with `&` or cloning if needed.',
+    E0384: 'Immutability error: variables are immutable by default in Rust. Add `mut` to reassign.',
+    E0499: 'Borrow checker: you cannot borrow a value mutably more than once at the same time.',
+    E0502: 'Borrow checker: cannot borrow mutably while an immutable borrow is still active.',
+    E0308: 'Type mismatch: check your return type and make sure there is no accidental trailing semicolon turning it into `()`.',
+    E0004: 'Non-exhaustive match: Rust requires every enum variant or pattern to be handled.',
+    E0106: 'Missing lifetime specifier: connect input and output reference lifetimes with `<\'a>`.',
+    E0603: 'Private item: mark modules, structs, or functions with `pub` to expose them.',
+    E0432: 'Unresolved import: check the module path or re-export with `pub use`.',
+    E0072: 'Recursive type has infinite size: wrap the recursive field in `Box<T>`.',
+    E0277: 'Missing trait bound: the type does not implement a trait required by this operation.'
+  };
+
+  function defaultState() {
+    return {
+      theme: 'dark',
+      lessonsRead: {},
+      quizzes: {},       // chapterId -> { score, total, passed }
+      exercises: {},     // chapterId -> { passed, lastCode }
+      tests: {},         // testId -> { score, total, passed }
+      scratchpadCode: 'fn main() {\n    let langs = ["C", "Go", "Rust"];\n    for lang in langs {\n        println!("Hello, {lang}!");\n    }\n}\n'
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      return { ...defaultState(), ...JSON.parse(raw) };
+    } catch {
+      return defaultState();
+    }
+  }
+
+  let state = loadState();
+  let currentView = { type: 'home', id: null, tab: 'lesson' };
+  let searchFilter = '';
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore storage quota errors
+    }
+    updateGlobalProgress();
+  }
+
+  function esc(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function computeProgress() {
+    const totalItems = CHAPTERS.length * 3 + TESTS.length;
+    let done = 0;
+    for (const ch of CHAPTERS) {
+      if (state.lessonsRead[ch.id]) done++;
+      if (state.quizzes[ch.id]?.passed) done++;
+      if (state.exercises[ch.id]?.passed) done++;
+    }
+    for (const t of TESTS) {
+      if (state.tests[t.id]?.passed) done++;
+    }
+    const pct = totalItems ? Math.round((done / totalItems) * 100) : 0;
+    return { done, totalItems, pct };
+  }
+
+  function updateGlobalProgress() {
+    const { pct } = computeProgress();
+    const pill = document.getElementById('globalProgressPill');
+    if (pill) pill.textContent = `${pct}%`;
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme || 'dark');
+    const btn = document.getElementById('themeToggle');
+    if (btn) btn.textContent = state.theme === 'light' ? '☾' : '☀';
+  }
+
+  async function checkHealth() {
+    const badge = document.getElementById('compilerStatus');
+    const text = document.getElementById('compilerText');
+    try {
+      const res = await fetch('/api/health');
+      const data = await res.json();
+      if (data.ok && data.rustcVersion) {
+        badge.classList.add('ok');
+        const short = data.rustcVersion.split('(')[0].trim();
+        text.textContent = short;
+      } else {
+        badge.classList.add('err');
+        text.textContent = 'rustc missing';
+      }
+    } catch {
+      badge.classList.add('err');
+      text.textContent = 'server offline';
+    }
+  }
+
+  function closeMobileSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebarBackdrop').classList.remove('open');
+  }
+
+  function renderSidebar() {
+    const nav = document.getElementById('sidebarNav');
+    const q = searchFilter.trim().toLowerCase();
+    const partsMap = new Map();
+    for (const ch of CHAPTERS) {
+      if (!partsMap.has(ch.part)) partsMap.set(ch.part, { title: ch.partTitle, chapters: [] });
+      partsMap.get(ch.part).chapters.push(ch);
+    }
+
+    let html = '';
+    for (const [partNum, group] of partsMap.entries()) {
+      const filtered = group.chapters.filter((ch) => {
+        if (!q) return true;
+        return (
+          ch.title.toLowerCase().includes(q) ||
+          ch.subtitle.toLowerCase().includes(q) ||
+          (ch.tags || []).some((t) => t.toLowerCase().includes(q)) ||
+          String(ch.id) === q
+        );
+      });
+      if (!filtered.length) continue;
+
+      html += `<div class="nav-part-label">Part ${partNum} · ${esc(group.title)}</div>`;
+      for (const ch of filtered) {
+        const active = currentView.type === 'chapter' && currentView.id === ch.id ? 'active' : '';
+        const lDone = state.lessonsRead[ch.id] ? 'done' : '';
+        const qDone = state.quizzes[ch.id]?.passed ? 'done' : '';
+        const eDone = state.exercises[ch.id]?.passed ? 'done' : '';
+        html += `
+          <button class="nav-item ${active}" data-go-chapter="${ch.id}">
+            <span class="nav-item-title">
+              <span class="nav-num">${String(ch.id).padStart(2, '0')}</span>
+              <span class="nav-text">${esc(ch.title)}</span>
+            </span>
+            <span class="nav-badges" title="Lesson · Quiz · IDE Exercise">
+              <span class="mini-dot ${lDone}"></span>
+              <span class="mini-dot ${qDone}"></span>
+              <span class="mini-dot ${eDone}"></span>
+            </span>
+          </button>`;
+
+        const testAfter = TESTS.find((t) => t.afterChapter === ch.id);
+        if (testAfter && !q) {
+          const tActive = currentView.type === 'test' && currentView.id === testAfter.id ? 'active' : '';
+          const tPassed = state.tests[testAfter.id]?.passed;
+          html += `
+            <button class="nav-item nav-test-item ${tActive} ${tPassed ? 'passed' : ''}" data-go-test="${testAfter.id}">
+              <span class="nav-item-title">
+                <span class="nav-text">★ ${esc(testAfter.title.replace(/^Knowledge Test \d+: /, 'Test: '))}</span>
+              </span>
+              <span class="nav-test-badge">${tPassed ? 'PASS' : 'TEST'}</span>
+            </button>`;
+        }
+      }
+    }
+
+    if (!html) {
+      html = '<div style="padding:16px;color:var(--text-muted);font-size:0.86rem;">No matching chapters.</div>';
+    }
+    nav.innerHTML = html;
+
+    nav.querySelectorAll('[data-go-chapter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigate({ type: 'chapter', id: Number(btn.dataset.goChapter), tab: 'lesson' });
+        closeMobileSidebar();
+      });
+    });
+    nav.querySelectorAll('[data-go-test]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigate({ type: 'test', id: btn.dataset.goTest });
+        closeMobileSidebar();
+      });
+    });
+  }
+
+  function navigate(view) {
+    currentView = view;
+    if (view.type === 'home') location.hash = '#/';
+    else if (view.type === 'chapter') location.hash = `#/chapter/${view.id}/${view.tab || 'lesson'}`;
+    else if (view.type === 'test') location.hash = `#/test/${view.id}`;
+    else if (view.type === 'scratchpad') location.hash = '#/scratchpad';
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function parseHash() {
+    const hash = location.hash || '#/';
+    const chMatch = hash.match(/^#\/chapter\/(\d+)(?:\/(lesson|quiz|ide))?/);
+    if (chMatch) {
+      const id = Number(chMatch[1]);
+      if (CHAPTERS.some((c) => c.id === id)) {
+        return { type: 'chapter', id, tab: chMatch[2] || 'lesson' };
+      }
+    }
+    const tMatch = hash.match(/^#\/test\/(test-\d+)/);
+    if (tMatch && TESTS.some((t) => t.id === tMatch[1])) {
+      return { type: 'test', id: tMatch[1] };
+    }
+    if (hash === '#/scratchpad') {
+      return { type: 'scratchpad' };
+    }
+    return { type: 'home' };
+  }
+
+  function renderHome(main) {
+    const lessonsCount = Object.values(state.lessonsRead).filter(Boolean).length;
+    const quizPassed = Object.values(state.quizzes).filter((q) => q?.passed).length;
+    const exPassed = Object.values(state.exercises).filter((e) => e?.passed).length;
+    const testsPassed = Object.values(state.tests).filter((t) => t?.passed).length;
+
+    const nextCh = CHAPTERS.find((c) => !state.lessonsRead[c.id] || !state.quizzes[c.id]?.passed || !state.exercises[c.id]?.passed) || CHAPTERS[0];
+
+    const parts = [1, 2, 3, 4, 5].map((p) => {
+      const chs = CHAPTERS.filter((c) => c.part === p);
+      return {
+        part: p,
+        title: chs[0]?.partTitle || `Part ${p}`,
+        chapters: chs,
+        test: TESTS.find((t) => t.afterChapter === chs[chs.length - 1]?.id),
+      };
+    });
+
+    main.innerHTML = `
+      <section class="hero">
+        <h1>Learn Rust, the hands-on way.</h1>
+        <p>Follow the complete 20-chapter arc of <em>The Rust Programming Language</em>, reinforce every chapter with quizzes, solve Rustlings-style tasks powered by your local <code>rustc</code> compiler, and pass 5 milestone knowledge tests.</p>
+        <div class="hero-actions">
+          <button class="btn btn-primary" id="resumeBtn">
+            ${lessonsCount === 0 ? 'Start Chapter 1' : `Continue: Ch. ${nextCh.id} · ${esc(nextCh.title)}`} →
+          </button>
+          <button class="btn" id="heroScratchpadBtn">⚡ Open Rust Scratchpad</button>
+        </div>
+      </section>
+
+      <section class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Lessons Read</div>
+          <div class="stat-value">${lessonsCount} / ${CHAPTERS.length}</div>
+          <div class="stat-bar"><div style="width:${(lessonsCount / CHAPTERS.length) * 100}%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Quizzes Passed</div>
+          <div class="stat-value">${quizPassed} / ${CHAPTERS.length}</div>
+          <div class="stat-bar"><div style="width:${(quizPassed / CHAPTERS.length) * 100}%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">IDE Tasks Solved</div>
+          <div class="stat-value">${exPassed} / ${CHAPTERS.length}</div>
+          <div class="stat-bar"><div style="width:${(exPassed / CHAPTERS.length) * 100}%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Milestone Tests</div>
+          <div class="stat-value">${testsPassed} / ${TESTS.length}</div>
+          <div class="stat-bar"><div style="width:${(testsPassed / TESTS.length) * 100}%"></div></div>
+        </div>
+      </section>
+
+      <h2 style="margin: 0 0 14px; font-size: 1.25rem;">Curriculum Roadmap (20 Chapters · 5 Parts)</h2>
+      <section class="parts-grid">
+        ${parts.map((g) => `
+          <div class="part-card">
+            <div>
+              <div class="chapter-kicker">Part ${g.part}</div>
+              <h3>${esc(g.title)}</h3>
+              <div class="part-card-meta">Chapters ${g.chapters[0].id}–${g.chapters[g.chapters.length - 1].id}</div>
+            </div>
+            <div class="part-chapter-links">
+              ${g.chapters.map((ch) => {
+                const done = state.lessonsRead[ch.id] && state.quizzes[ch.id]?.passed && state.exercises[ch.id]?.passed;
+                return `<button class="part-ch-link" data-open-ch="${ch.id}">
+                  <span>${ch.id}. ${esc(ch.title)}</span>
+                  <span style="color:${done ? 'var(--success)' : 'var(--text-muted)'}">${done ? '✓' : '→'}</span>
+                </button>`;
+              }).join('')}
+              ${g.test ? `<button class="part-ch-link" style="border-style:dashed;" data-open-test="${g.test.id}">
+                <span>★ ${esc(g.test.title)}</span>
+                <span style="color:${state.tests[g.test.id]?.passed ? 'var(--success)' : 'var(--accent)'}">${state.tests[g.test.id]?.passed ? 'PASS' : 'TEST'}</span>
+              </button>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </section>
+    `;
+
+    document.getElementById('resumeBtn').addEventListener('click', () => {
+      navigate({ type: 'chapter', id: nextCh.id, tab: 'lesson' });
+    });
+    document.getElementById('heroScratchpadBtn').addEventListener('click', () => {
+      navigate({ type: 'scratchpad' });
+    });
+    main.querySelectorAll('[data-open-ch]').forEach((b) => {
+      b.addEventListener('click', () => navigate({ type: 'chapter', id: Number(b.dataset.openCh), tab: 'lesson' }));
+    });
+    main.querySelectorAll('[data-open-test]').forEach((b) => {
+      b.addEventListener('click', () => navigate({ type: 'test', id: b.dataset.openTest }));
+    });
+  }
+
+  function renderChapter(main, ch, tab) {
+    const lessonDone = Boolean(state.lessonsRead[ch.id]);
+    const quizState = state.quizzes[ch.id];
+    const exState = state.exercises[ch.id];
+    const prevCh = CHAPTERS.find((c) => c.id === ch.id - 1);
+    const nextCh = CHAPTERS.find((c) => c.id === ch.id + 1);
+    const testAfter = TESTS.find((t) => t.afterChapter === ch.id);
+
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Part ${ch.part} · ${esc(ch.partTitle)} · Chapter ${ch.id} of ${CHAPTERS.length}</div>
+        <h1>${esc(ch.title)}</h1>
+        <p class="chapter-subtitle">${esc(ch.subtitle)}</p>
+        <div class="tag-row">
+          <span class="tag">⏱ ${esc(ch.duration)}</span>
+          ${(ch.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn ${tab === 'lesson' ? 'active' : ''}" data-tab="lesson">
+          📖 Lesson ${lessonDone ? '<span class="tab-check">✓</span>' : ''}
+        </button>
+        <button class="tab-btn ${tab === 'quiz' ? 'active' : ''}" data-tab="quiz">
+          🧠 Quiz (${ch.quiz.length}) ${quizState?.passed ? '<span class="tab-check">✓</span>' : ''}
+        </button>
+        <button class="tab-btn ${tab === 'ide' ? 'active' : ''}" data-tab="ide">
+          ⚡ Rustlings IDE ${exState?.passed ? '<span class="tab-check">✓</span>' : ''}
+        </button>
+      </div>
+
+      <div id="tabBody"></div>
+
+      <div class="chapter-nav-footer">
+        <div>
+          ${prevCh ? `<button class="btn" id="prevChBtn">← Ch. ${prevCh.id}: ${esc(prevCh.title)}</button>` : ''}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${testAfter ? `<button class="btn btn-primary" id="takeMilestoneBtn">★ ${esc(testAfter.title)} →</button>` : ''}
+          ${nextCh ? `<button class="btn" id="nextChBtn">Ch. ${nextCh.id}: ${esc(nextCh.title)} →</button>` : ''}
+        </div>
+      </div>
+    `;
+
+    main.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate({ type: 'chapter', id: ch.id, tab: btn.dataset.tab }));
+    });
+    if (prevCh) {
+      document.getElementById('prevChBtn').addEventListener('click', () => navigate({ type: 'chapter', id: prevCh.id, tab: 'lesson' }));
+    }
+    if (nextCh) {
+      document.getElementById('nextChBtn').addEventListener('click', () => navigate({ type: 'chapter', id: nextCh.id, tab: 'lesson' }));
+    }
+    if (testAfter) {
+      document.getElementById('takeMilestoneBtn').addEventListener('click', () => navigate({ type: 'test', id: testAfter.id }));
+    }
+
+    const body = document.getElementById('tabBody');
+    if (tab === 'lesson') renderLessonTab(body, ch);
+    else if (tab === 'quiz') renderQuizTab(body, ch);
+    else renderIdeTab(body, ch);
+  }
+
+  function renderLessonTab(container, ch) {
+    const isRead = Boolean(state.lessonsRead[ch.id]);
+    container.innerHTML = ch.sections.map((s) => `
+      <article class="lesson-section">
+        <h2>${esc(s.heading)}</h2>
+        <p>${s.body}</p>
+        ${s.code ? `
+          <div class="code-block">
+            <button class="copy-btn" data-copy>Copy</button>
+            <pre><code>${esc(s.code)}</code></pre>
+          </div>` : ''}
+        ${s.callout ? `<div class="callout ${s.callout.type || ''}">${s.callout.text}</div>` : ''}
+      </article>
+    `).join('') + `
+      <div class="lesson-footer">
+        <button class="btn ${isRead ? 'btn-success' : ''}" id="markReadBtn">
+          ${isRead ? '✓ Lesson Completed' : 'Mark Lesson Complete'}
+        </button>
+        <button class="btn btn-primary" id="goQuizBtn">Take Chapter Quiz →</button>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const code = btn.parentElement.querySelector('code').textContent;
+        try {
+          await navigator.clipboard.writeText(code);
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = 'Copy'), 1200);
+        } catch {
+          btn.textContent = 'Select & copy';
+        }
+      });
+    });
+
+    document.getElementById('markReadBtn').addEventListener('click', () => {
+      state.lessonsRead[ch.id] = true;
+      saveState();
+      renderSidebar();
+      renderChapter(document.getElementById('mainContent'), ch, 'lesson');
+    });
+    document.getElementById('goQuizBtn').addEventListener('click', () => {
+      state.lessonsRead[ch.id] = true;
+      saveState();
+      navigate({ type: 'chapter', id: ch.id, tab: 'quiz' });
+    });
+  }
+
+  function renderQuizUI(container, questions, savedResult, onComplete, ctaLabel) {
+    let answers = {};
+    let submitted = false;
+
+    function draw() {
+      let summaryHtml = '';
+      if (submitted) {
+        const correct = questions.filter((q, i) => answers[i] === q.answer).length;
+        const pct = Math.round((correct / questions.length) * 100);
+        const passed = pct >= 67;
+        summaryHtml = `
+          <div class="quiz-summary ${passed ? 'passed' : ''}">
+            <div>
+              <strong>${passed ? '✓ Passed!' : 'Keep practicing!'}</strong>
+              <span style="margin-left:8px;color:var(--text-muted);">You scored ${correct}/${questions.length} (${pct}%).</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" id="retryQuizBtn">Retry</button>
+              ${ctaLabel ? `<button class="btn btn-primary btn-sm" id="quizCtaBtn">${esc(ctaLabel)}</button>` : ''}
+            </div>
+          </div>`;
+      } else if (savedResult) {
+        summaryHtml = `
+          <div class="quiz-summary ${savedResult.passed ? 'passed' : ''}">
+            <div>Previous best: <strong>${savedResult.score}/${savedResult.total}</strong> ${savedResult.passed ? '(Passed)' : ''}</div>
+          </div>`;
+      }
+
+      container.innerHTML = summaryHtml + questions.map((q, qi) => `
+        <div class="quiz-card">
+          <div class="quiz-q">${qi + 1}. ${esc(q.q)}</div>
+          <div class="quiz-options">
+            ${q.options.map((opt, oi) => {
+              let cls = '';
+              if (submitted) {
+                if (oi === q.answer) cls = 'correct';
+                else if (answers[qi] === oi && oi !== q.answer) cls = 'wrong';
+              } else if (answers[qi] === oi) {
+                cls = 'selected';
+              }
+              return `<button class="quiz-opt ${cls}" data-q="${qi}" data-o="${oi}" ${submitted ? 'disabled' : ''}>
+                <span style="font-family:var(--font-mono);opacity:0.7;">${String.fromCharCode(65 + oi)}.</span>
+                <span>${esc(opt)}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          ${submitted ? `<div class="quiz-explain"><strong>Explanation:</strong> ${esc(q.explain)}</div>` : ''}
+        </div>
+      `).join('') + (submitted ? '' : `
+        <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+          <button class="btn btn-primary" id="submitQuizBtn" ${Object.keys(answers).length < questions.length ? 'disabled' : ''}>
+            Check Answers
+          </button>
+        </div>
+      `);
+
+      container.querySelectorAll('.quiz-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          answers[Number(btn.dataset.q)] = Number(btn.dataset.o);
+          draw();
+        });
+      });
+
+      const subBtn = document.getElementById('submitQuizBtn');
+      if (subBtn) {
+        subBtn.addEventListener('click', () => {
+          submitted = true;
+          const correct = questions.filter((q, i) => answers[i] === q.answer).length;
+          onComplete(correct, questions.length);
+          draw();
+          window.scrollTo({ top: 120, behavior: 'smooth' });
+        });
+      }
+
+      const retryBtn = document.getElementById('retryQuizBtn');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', () => {
+          answers = {};
+          submitted = false;
+          draw();
+        });
+      }
+
+      const ctaBtn = document.getElementById('quizCtaBtn');
+      if (ctaBtn) {
+        ctaBtn.addEventListener('click', () => {
+          if (container._onCta) container._onCta();
+        });
+      }
+    }
+    draw();
+  }
+
+  function renderQuizTab(container, ch) {
+    container._onCta = () => navigate({ type: 'chapter', id: ch.id, tab: 'ide' });
+    renderQuizUI(
+      container,
+      ch.quiz,
+      state.quizzes[ch.id],
+      (score, total) => {
+        const passed = score / total >= 0.66;
+        const prev = state.quizzes[ch.id];
+        if (!prev || score >= prev.score) {
+          state.quizzes[ch.id] = { score, total, passed: passed || prev?.passed };
+        }
+        saveState();
+        renderSidebar();
+      },
+      'Open IDE Exercise →'
+    );
+  }
+
+  function renderIdeTab(container, ch) {
+    const ex = ch.exercise;
+    const saved = state.exercises[ch.id];
+    const initialCode = saved?.lastCode || ex.starterCode;
+    let hintsShown = 0;
+
+    container.innerHTML = `
+      <div class="ide-wrapper">
+        <div class="ide-prompt-card">
+          <h3>
+            <span>${esc(ex.title)}</span>
+            <span class="tag">${esc(ex.difficulty)}</span>
+            <span class="tag">mode: ${ex.mode === 'test' ? 'rustc --test' : 'rustc run'}</span>
+            ${saved?.passed ? '<span class="tag" style="color:var(--success);border-color:var(--success);">✓ Solved</span>' : ''}
+          </h3>
+          <p><strong>Task:</strong> ${esc(ex.prompt)}</p>
+          <p>${esc(ex.instructions)}</p>
+        </div>
+
+        <div class="ide-grid">
+          <div class="editor-pane">
+            <div class="pane-bar">
+              <span>src/main.rs</span>
+              <span>Ctrl/Cmd + Enter to run</span>
+            </div>
+            <textarea class="editor-textarea" id="codeEditor" spellcheck="false">${esc(initialCode)}</textarea>
+            <div class="ide-toolbar">
+              <button class="btn btn-primary btn-sm" id="runCodeBtn">▶ ${ex.mode === 'test' ? 'Compile & Run Tests' : 'Compile & Run'}</button>
+              <button class="btn btn-sm" id="resetCodeBtn">↺ Reset</button>
+              <span class="spacer"></span>
+              <button class="btn btn-sm" id="hintBtn">💡 Hint</button>
+              <button class="btn btn-sm" id="solutionBtn">Show Solution</button>
+            </div>
+          </div>
+
+          <div class="output-pane">
+            <div class="pane-bar">
+              <span>Compiler Output</span>
+              <span id="runTiming">—</span>
+            </div>
+            <div class="output-status idle" id="outputStatus">Ready — click Compile & Run to invoke local rustc.</div>
+            <div class="output-body" id="outputBody">Output and compiler diagnostics will appear here.</div>
+            <div id="coachContainer"></div>
+          </div>
+        </div>
+
+        <div id="hintsContainer"></div>
+      </div>
+    `;
+
+    const editor = document.getElementById('codeEditor');
+    const runBtn = document.getElementById('runCodeBtn');
+    const statusEl = document.getElementById('outputStatus');
+    const bodyEl = document.getElementById('outputBody');
+    const timingEl = document.getElementById('runTiming');
+    const coachEl = document.getElementById('coachContainer');
+    const hintsEl = document.getElementById('hintsContainer');
+
+    editor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.slice(0, start) + '    ' + editor.value.slice(end);
+        editor.selectionStart = editor.selectionEnd = start + 4;
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runBtn.click();
+      }
+    });
+
+    editor.addEventListener('input', () => {
+      state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), lastCode: editor.value };
+      saveState();
+    });
+
+    document.getElementById('resetCodeBtn').addEventListener('click', () => {
+      editor.value = ex.starterCode;
+      state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), lastCode: ex.starterCode };
+      saveState();
+    });
+
+    document.getElementById('hintBtn').addEventListener('click', () => {
+      if (hintsShown < ex.hints.length) hintsShown++;
+      const shown = ex.hints.slice(0, hintsShown);
+      hintsEl.innerHTML = `
+        <div class="hints-box">
+          <strong>Hints (${shown.length}/${ex.hints.length}):</strong>
+          <ul>${shown.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+        </div>`;
+    });
+
+    document.getElementById('solutionBtn').addEventListener('click', () => {
+      editor.value = ex.solution;
+      state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), lastCode: ex.solution };
+      saveState();
+    });
+
+    runBtn.addEventListener('click', async () => {
+      runBtn.disabled = true;
+      statusEl.className = 'output-status idle';
+      statusEl.textContent = 'Compiling with rustc…';
+      bodyEl.textContent = '';
+      coachEl.innerHTML = '';
+
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: editor.value,
+            mode: ex.mode,
+            expectedOutput: ex.expectedOutput || ''
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          statusEl.className = 'output-status fail';
+          statusEl.textContent = 'Runner Error';
+          bodyEl.textContent = data.error || 'Unknown server error.';
+          return;
+        }
+
+        timingEl.textContent = `compile ${data.compileMs}ms · run ${data.runMs}ms`;
+
+        if (!data.compiled) {
+          statusEl.className = 'output-status fail';
+          statusEl.textContent = `Compilation Failed ${data.errorCodes.length ? `(${data.errorCodes.join(', ')})` : ''}`;
+          bodyEl.textContent = data.compileStderr || 'No compiler output.';
+          const tips = (data.errorCodes || [])
+            .map((code) => ({ code, tip: (ex.errorTips && ex.errorTips[code]) || ERROR_TIPS_GLOBAL[code] }))
+            .filter((x) => x.tip);
+          if (tips.length) {
+            coachEl.innerHTML = tips.map((t) => `<div class="coach-box"><strong>Coach (${t.code}):</strong> ${esc(t.tip)}</div>`).join('');
+          }
+          return;
+        }
+
+        let outputText = '';
+        if (data.compileWarnings) outputText += `--- warnings ---\n${data.compileWarnings}\n\n`;
+        if (data.stdout) outputText += data.stdout;
+        if (data.stderr) outputText += `\n--- stderr ---\n${data.stderr}`;
+        bodyEl.textContent = outputText.trim() || '(no output)';
+
+        if (data.success) {
+          statusEl.className = 'output-status pass';
+          statusEl.textContent = ex.mode === 'test'
+            ? `✓ All Tests Passed! (${data.testSummary?.passed || 0} passed)`
+            : '✓ Output Matched — Exercise Solved!';
+          state.exercises[ch.id] = { passed: true, lastCode: editor.value };
+          saveState();
+          renderSidebar();
+          const solveTag = container.querySelector('.ide-prompt-card h3');
+          if (solveTag && !solveTag.textContent.includes('Solved')) {
+            solveTag.insertAdjacentHTML('beforeend', '<span class="tag" style="color:var(--success);border-color:var(--success);">✓ Solved</span>');
+          }
+        } else {
+          statusEl.className = 'output-status fail';
+          if (data.timedOut) {
+            statusEl.textContent = 'Timed out during execution.';
+          } else if (ex.mode === 'run' && ex.expectedOutput && !data.outputCheckPassed) {
+            statusEl.textContent = `Compiled, but expected output to contain: "${ex.expectedOutput}"`;
+          } else {
+            statusEl.textContent = ex.mode === 'test'
+              ? `Tests Failed (${data.testSummary?.passed || 0} passed, ${data.testSummary?.failed || 0} failed)`
+              : `Exited with status ${data.exitCode}`;
+          }
+        }
+      } catch (err) {
+        statusEl.className = 'output-status fail';
+        statusEl.textContent = 'Could not reach local runner server';
+        bodyEl.textContent = String(err);
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  }
+
+  function renderTest(main, testObj) {
+    const nextCh = CHAPTERS.find((c) => c.id === testObj.afterChapter + 1);
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Milestone Knowledge Test · Passing score: ${testObj.passingScore}%</div>
+        <h1>★ ${esc(testObj.title)}</h1>
+        <p class="chapter-subtitle">${esc(testObj.subtitle)}</p>
+      </div>
+      <div id="milestoneBody"></div>
+    `;
+    const body = document.getElementById('milestoneBody');
+    body._onCta = () => {
+      if (nextCh) navigate({ type: 'chapter', id: nextCh.id, tab: 'lesson' });
+      else navigate({ type: 'home' });
+    };
+
+    renderQuizUI(
+      body,
+      testObj.questions,
+      state.tests[testObj.id],
+      (score, total) => {
+        const pct = Math.round((score / total) * 100);
+        const passed = pct >= testObj.passingScore;
+        const prev = state.tests[testObj.id];
+        if (!prev || score >= prev.score) {
+          state.tests[testObj.id] = { score, total, passed: passed || prev?.passed };
+        }
+        saveState();
+        renderSidebar();
+      },
+      nextCh ? `Continue to Ch. ${nextCh.id}: ${nextCh.title} →` : 'Back to Roadmap →'
+    );
+  }
+
+  function renderScratchpad(main) {
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Open Sandbox</div>
+        <h1>⚡ Rust Scratchpad</h1>
+        <p class="chapter-subtitle">Experiment freely with your local <code>rustc</code> compiler. Code is saved automatically in your browser.</p>
+      </div>
+      <div class="ide-grid">
+        <div class="editor-pane">
+          <div class="pane-bar">
+            <span>scratchpad.rs</span>
+            <span>Ctrl/Cmd + Enter to run</span>
+          </div>
+          <textarea class="editor-textarea" id="spEditor" spellcheck="false" style="min-height:380px;">${esc(state.scratchpadCode)}</textarea>
+          <div class="ide-toolbar">
+            <button class="btn btn-primary btn-sm" id="spRunBtn">▶ Compile & Run</button>
+            <button class="btn btn-sm" id="spTestBtn">🧪 Run as Tests</button>
+          </div>
+        </div>
+        <div class="output-pane">
+          <div class="pane-bar"><span>Output</span><span id="spTiming">—</span></div>
+          <div class="output-status idle" id="spStatus">Ready</div>
+          <div class="output-body" id="spOutput">Press Compile & Run to execute your code.</div>
+        </div>
+      </div>
+    `;
+
+    const ed = document.getElementById('spEditor');
+    const st = document.getElementById('spStatus');
+    const out = document.getElementById('spOutput');
+    const tim = document.getElementById('spTiming');
+
+    ed.addEventListener('input', () => {
+      state.scratchpadCode = ed.value;
+      saveState();
+    });
+    ed.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = ed.selectionStart;
+        ed.value = ed.value.slice(0, s) + '    ' + ed.value.slice(ed.selectionEnd);
+        ed.selectionStart = ed.selectionEnd = s + 4;
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runScratch('run');
+      }
+    });
+
+    async function runScratch(mode) {
+      st.className = 'output-status idle';
+      st.textContent = mode === 'test' ? 'Compiling tests…' : 'Compiling…';
+      out.textContent = '';
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: ed.value, mode }),
+        });
+        const data = await res.json();
+        tim.textContent = `compile ${data.compileMs || 0}ms · run ${data.runMs || 0}ms`;
+        if (!data.compiled) {
+          st.className = 'output-status fail';
+          st.textContent = 'Compilation Failed';
+          out.textContent = data.compileStderr || data.error || '';
+        } else {
+          st.className = data.success ? 'output-status pass' : 'output-status fail';
+          st.textContent = data.success ? '✓ Success' : `Exited (${data.exitCode})`;
+          out.textContent = (data.compileWarnings ? `--- warnings ---\n${data.compileWarnings}\n\n` : '') + (data.stdout || '') + (data.stderr ? `\n--- stderr ---\n${data.stderr}` : '');
+        }
+      } catch (err) {
+        st.className = 'output-status fail';
+        st.textContent = 'Runner unavailable';
+        out.textContent = String(err);
+      }
+    }
+
+    document.getElementById('spRunBtn').addEventListener('click', () => runScratch('run'));
+    document.getElementById('spTestBtn').addEventListener('click', () => runScratch('test'));
+  }
+
+  function render() {
+    renderSidebar();
+    const main = document.getElementById('mainContent');
+    if (currentView.type === 'home') {
+      renderHome(main);
+    } else if (currentView.type === 'chapter') {
+      const ch = CHAPTERS.find((c) => c.id === currentView.id) || CHAPTERS[0];
+      renderChapter(main, ch, currentView.tab || 'lesson');
+    } else if (currentView.type === 'test') {
+      const t = TESTS.find((x) => x.id === currentView.id);
+      if (t) renderTest(main, t);
+      else renderHome(main);
+    } else if (currentView.type === 'scratchpad') {
+      renderScratchpad(main);
+    }
+  }
+
+  // Event wiring
+  document.getElementById('themeToggle').addEventListener('click', () => {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    applyTheme();
+    saveState();
+  });
+  document.getElementById('brandHome').addEventListener('click', (e) => {
+    e.preventDefault();
+    navigate({ type: 'home' });
+    closeMobileSidebar();
+  });
+  document.getElementById('navSearch').addEventListener('input', (e) => {
+    searchFilter = e.target.value;
+    renderSidebar();
+  });
+  document.getElementById('openScratchpadBtn').addEventListener('click', () => {
+    navigate({ type: 'scratchpad' });
+    closeMobileSidebar();
+  });
+  document.getElementById('resetProgressBtn').addEventListener('click', () => {
+    if (confirm('Reset all lesson, quiz, IDE, and test progress?')) {
+      const keepTheme = state.theme;
+      state = defaultState();
+      state.theme = keepTheme;
+      saveState();
+      render();
+    }
+  });
+  document.getElementById('menuToggle').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('sidebarBackdrop').classList.toggle('open');
+  });
+  document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
+  window.addEventListener('hashchange', () => {
+    currentView = parseHash();
+    render();
+  });
+
+  // Boot
+  applyTheme();
+  updateGlobalProgress();
+  currentView = parseHash();
+  render();
+  checkHealth();
+})();

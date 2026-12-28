@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LearnRust — The Book + Rustlings Interactive IDE</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="menuToggle" class="icon-btn mobile-only" aria-label="Toggle curriculum menu">☰</button>
+      <a href="#/" class="brand" id="brandHome">
+        <span class="brand-logo" aria-hidden="true">⚙</span>
+        <span class="brand-name">Learn<strong>Rust</strong></span>
+      </a>
+      <span class="brand-sub">The Book · Quizzes · Rustlings IDE</span>
+    </div>
+    <div class="topbar-right">
+      <div class="compiler-badge" id="compilerStatus" title="Local rustc compiler status">
+        <span class="dot"></span>
+        <span id="compilerText">Checking rustc…</span>
+      </div>
+      <div class="progress-pill" id="globalProgressPill" title="Overall mastery progress">0%</div>
+      <button id="themeToggle" class="icon-btn" title="Toggle dark/light theme" aria-label="Toggle theme">☀</button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <input id="navSearch" type="search" placeholder="Filter chapters or topics…" aria-label="Filter chapters" />
+      </div>
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="Curriculum"></nav>
+      <div class="sidebar-footer">
+        <button class="ghost-btn" id="openScratchpadBtn">⚡ Rust Scratchpad</button>
+        <button class="ghost-btn danger" id="resetProgressBtn">Reset progress</button>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <main class="main-content" id="mainContent">
+      <div class="loading">Loading Rust curriculum…</div>
+    </main>
+  </div>
+
+  <script src="/data/part1.js"></script>
+  <script src="/data/part2.js"></script>
+  <script src="/data/part3.js"></script>
+  <script src="/data/part4.js"></script>
+  <script src="/data/part5.js"></script>
+  <script src="/data/tests.js"></script>
+  <script src="/data/index.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

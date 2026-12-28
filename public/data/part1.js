@@ -1,0 +1,378 @@
+window.LEARN_RUST_PARTS = window.LEARN_RUST_PARTS || {};
+window.LEARN_RUST_PARTS.part1 = [
+  {
+    id: 1,
+    part: 1,
+    partTitle: 'Foundations',
+    title: 'Getting Started',
+    subtitle: 'Installation, Hello World, rustc, and Cargo',
+    duration: '15 min',
+    tags: ['rustc', 'cargo', 'macros'],
+    sections: [
+      {
+        heading: 'How Rust Programs Compile',
+        body: 'Rust is an ahead-of-time compiled language: you compile source code into a standalone binary executable using <code>rustc</code>. Unlike scripting languages, you can hand the compiled binary to someone else and they do not need Rust installed to run it.',
+        code: 'fn main() {\n    println!("Hello, world!");\n}',
+        callout: { type: 'tip', text: 'Notice the exclamation mark in <code>println!</code> — it calls a Rust <strong>macro</strong>, not an ordinary function. Macros expand into code at compile time.' }
+      },
+      {
+        heading: 'Anatomy of a Basic Program',
+        body: 'Every executable Rust program starts in <code>fn main()</code>. Statements end with semicolons (<code>;</code>), and blocks are wrapped in curly braces (<code>{}</code>). Rust style uses 4 spaces for indentation.'
+      },
+      {
+        heading: 'Cargo: Build System & Package Manager',
+        body: 'For real projects, you use <strong>Cargo</strong> instead of calling <code>rustc</code> directly. Cargo handles building, downloading dependencies (crates), running tests, and generating docs.',
+        code: 'cargo new hello_cargo\ncd hello_cargo\ncargo run       # compiles and runs\ncargo check     # fast compile check without binary\ncargo build --release'
+      }
+    ],
+    quiz: [
+      {
+        q: 'What does the exclamation mark (!) in println!("Hello") signify?',
+        options: ['It calls a macro rather than a regular function', 'It panics if printing fails', 'It marks the statement as unsafe', 'It forces a flush to stderr'],
+        answer: 0,
+        explain: 'The ! indicates a macro invocation. Regular functions do not have a trailing !.'
+      },
+      {
+        q: 'Which Cargo command checks that your code compiles quickly without producing an executable?',
+        options: ['cargo verify', 'cargo check', 'cargo dry-run', 'cargo lint'],
+        answer: 1,
+        explain: 'cargo check skips generating the final binary, making it much faster during active development.'
+      },
+      {
+        q: 'Which function is always the entry point of a Rust executable binary?',
+        options: ['start()', 'init()', 'main()', 'run()'],
+        answer: 2,
+        explain: 'Every executable Rust binary begins execution in fn main().'
+      }
+    ],
+    exercise: {
+      id: 'ex01_hello',
+      title: 'intro1: Fix Hello World',
+      difficulty: 'Starter',
+      mode: 'run',
+      expectedOutput: 'Hello, Rust!',
+      prompt: 'Fix the syntax error and macro call so the program prints "Hello, Rust!".',
+      instructions: 'Rust macros need an exclamation mark (!), and statements must end with a semicolon.',
+      starterCode: `fn main() {
+    // TODO: Fix the macro call and print "Hello, Rust!"
+    println("Hello, world!")
+}
+`,
+      hints: [
+        'In Rust, println is a macro, so it must be written as println!(...).',
+        'Add a semicolon at the end of the statement and change the message to "Hello, Rust!".'
+      ],
+      solution: `fn main() {
+    println!("Hello, Rust!");
+}
+`,
+      errorTips: {
+        E0423: 'Looks like you called a macro without `!` — try `println!(...)` instead of `println(...)`.'
+      }
+    }
+  },
+  {
+    id: 2,
+    part: 1,
+    partTitle: 'Foundations',
+    title: 'Programming a Guessing Game',
+    subtitle: 'Variables, Result, match, and loops in action',
+    duration: '20 min',
+    tags: ['let mut', 'match', 'Result', 'loop'],
+    sections: [
+      {
+        heading: 'Variables and Mutability Preview',
+        body: 'Variables are <strong>immutable by default</strong> in Rust. To change a value later, opt in explicitly with <code>mut</code>. You will also frequently see <code>String::new()</code> to construct an empty, growable UTF-8 string.'
+      },
+      {
+        heading: 'Handling Potential Failure with Result',
+        body: 'Operations like parsing text into a number can fail, so Rust returns a <code>Result&lt;T, E&gt;</code> enum with two variants: <code>Ok(value)</code> and <code>Err(error)</code>. Ignoring a <code>Result</code> triggers a compiler warning — forcing you to think about errors early.',
+        code: 'let guess: u32 = match input.trim().parse() {\n    Ok(num) => num,\n    Err(_) => return,\n};'
+      },
+      {
+        heading: 'Comparing Values with Ordering and match',
+        body: 'A <code>match</code> expression inspects a value against patterns (arms) and guarantees exhaustiveness — you must handle every possible case, such as <code>Ordering::Less</code>, <code>Ordering::Greater</code>, and <code>Ordering::Equal</code>.',
+        code: 'use std::cmp::Ordering;\n\nfn check(guess: i32, secret: i32) -> &\'static str {\n    match guess.cmp(&secret) {\n        Ordering::Less => "Too small!",\n        Ordering::Greater => "Too big!",\n        Ordering::Equal => "You win!",\n    }\n}'
+      }
+    ],
+    quiz: [
+      {
+        q: 'What are the two variants of Rust’s standard Result<T, E> enum?',
+        options: ['Some and None', 'Ok and Err', 'Success and Fail', 'True and False'],
+        answer: 1,
+        explain: 'Result<T, E> encodes either success with Ok(T) or failure with Err(E).'
+      },
+      {
+        q: 'What happens if you omit an arm in a match expression on std::cmp::Ordering?',
+        options: ['Rust silently ignores the missing case', 'It panics at runtime', 'The compiler rejects the code (non-exhaustive patterns)', 'It returns () automatically'],
+        answer: 2,
+        explain: 'match must be exhaustive: every variant of Ordering must be handled.'
+      },
+      {
+        q: 'Which method removes leading/trailing whitespace and newlines from a string slice before parsing?',
+        options: ['.strip()', '.trim()', '.chomp()', '.clean()'],
+        answer: 1,
+        explain: 'str::trim() removes whitespace including \\n and \\r\\n.'
+      }
+    ],
+    exercise: {
+      id: 'ex02_guess',
+      title: 'guess1: Complete the Comparison Matcher',
+      difficulty: 'Starter',
+      mode: 'test',
+      prompt: 'Implement check_guess using match and std::cmp::Ordering so all tests pass.',
+      instructions: 'Return "Too small!", "Too big!", or "You win!" by matching guess.cmp(&secret).',
+      starterCode: `use std::cmp::Ordering;
+
+fn check_guess(guess: i32, secret: i32) -> &'static str {
+    // TODO: Complete all Ordering arms
+    match guess.cmp(&secret) {
+        Ordering::Less => "Too small!",
+        _ => "TODO",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_guess_outcomes() {
+        assert_eq!(check_guess(10, 42), "Too small!");
+        assert_eq!(check_guess(99, 42), "Too big!");
+        assert_eq!(check_guess(42, 42), "You win!");
+    }
+}
+`,
+      hints: [
+        'Handle Ordering::Less, Ordering::Greater, and Ordering::Equal.',
+        'Replace the wildcard _ arm with Ordering::Greater => "Too big!" and Ordering::Equal => "You win!".'
+      ],
+      solution: `use std::cmp::Ordering;
+
+fn check_guess(guess: i32, secret: i32) -> &'static str {
+    match guess.cmp(&secret) {
+        Ordering::Less => "Too small!",
+        Ordering::Greater => "Too big!",
+        Ordering::Equal => "You win!",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_guess_outcomes() {
+        assert_eq!(check_guess(10, 42), "Too small!");
+        assert_eq!(check_guess(99, 42), "Too big!");
+        assert_eq!(check_guess(42, 42), "You win!");
+    }
+}
+`,
+      errorTips: {
+        E0004: 'Non-exhaustive pattern: make sure every variant of `Ordering` is covered.'
+      }
+    }
+  },
+  {
+    id: 3,
+    part: 1,
+    partTitle: 'Foundations',
+    title: 'Common Programming Concepts',
+    subtitle: 'Mutability, shadowing, data types, functions, and control flow',
+    duration: '25 min',
+    tags: ['mut', 'shadowing', 'expressions', 'loops'],
+    sections: [
+      {
+        heading: 'Mutability, Constants, and Shadowing',
+        body: '<strong>Immutable by default</strong> encourages clarity. Use <code>let mut x = 5;</code> to reassign the same variable, <code>const MAX: u32 = 100;</code> for compile-time constants (type annotation required), and <strong>shadowing</strong> (<code>let x = x + 1;</code>) to re-bind a name — even with a new type!'
+      },
+      {
+        heading: 'Statements vs. Expressions',
+        body: 'Rust is an expression-based language. Adding a semicolon turns an expression into a statement that evaluates to <code>()</code> (unit). That is why the last line of a function without a semicolon becomes its return value.',
+        code: 'fn plus_one(x: i32) -> i32 {\n    x + 1  // expression (no semicolon) -> returned\n}'
+      },
+      {
+        heading: 'Control Flow as Expressions',
+        body: '<code>if</code> conditions must be strictly <code>bool</code> (no truthy integers). Because <code>if</code> and <code>loop</code> are expressions, you can assign their result directly to a variable.',
+        code: 'let number = if condition { 5 } else { 6 };'
+      }
+    ],
+    quiz: [
+      {
+        q: 'Which is true about shadowing compared to mut?',
+        options: ['Shadowing lets you change the variable’s type using the same name', 'Shadowing mutates memory in place', 'mut allows changing a variable’s type', 'const can be shadowed at runtime'],
+        answer: 0,
+        explain: 'Shadowing creates a brand-new binding with let, so it can have a different type (e.g., &str -> usize).'
+      },
+      {
+        q: 'Why does fn add(a: i32, b: i32) -> i32 { a + b; } fail to compile?',
+        options: ['Missing return keyword', 'The trailing semicolon makes the block evaluate to (), not i32', 'i32 cannot be added', 'Parameters must be mut'],
+        answer: 1,
+        explain: 'Removing the semicolon after a + b turns it into a return expression of type i32.'
+      },
+      {
+        q: 'What is the type required for an if condition in Rust?',
+        options: ['i32 or bool', 'Any non-zero value', 'Strictly bool', 'Option<T>'],
+        answer: 2,
+        explain: 'Rust does not automatically coerce integers or pointers to booleans.'
+      }
+    ],
+    exercise: {
+      id: 'ex03_concepts',
+      title: 'variables2: Mutability & Return Expression',
+      difficulty: 'Starter',
+      mode: 'test',
+      prompt: 'Fix the mutability error and trailing semicolon so double_and_add passes all tests.',
+      instructions: '1. Make `total` mutable. 2. Return the final expression without a semicolon.',
+      starterCode: `fn double_and_add(x: i32, extra: i32) -> i32 {
+    let total = x * 2;
+    total += extra;
+    total;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_double_and_add() {
+        assert_eq!(double_and_add(5, 3), 13);
+        assert_eq!(double_and_add(0, 7), 7);
+    }
+}
+`,
+      hints: [
+        'Add `mut` in `let mut total = x * 2;`.',
+        'Remove the semicolon on the last line `total` so it returns i32.'
+      ],
+      solution: `fn double_and_add(x: i32, extra: i32) -> i32 {
+    let mut total = x * 2;
+    total += extra;
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_double_and_add() {
+        assert_eq!(double_and_add(5, 3), 13);
+        assert_eq!(double_and_add(0, 7), 7);
+    }
+}
+`,
+      errorTips: {
+        E0384: 'You cannot assign twice to an immutable variable. Add `mut` when declaring it with `let mut`.',
+        E0308: 'Type mismatch! Check if a trailing semicolon turned your return value into `()`.'
+      }
+    }
+  },
+  {
+    id: 4,
+    part: 1,
+    partTitle: 'Foundations',
+    title: 'Understanding Ownership',
+    subtitle: 'Move semantics, borrowing, references, and slices',
+    duration: '30 min',
+    tags: ['ownership', 'borrow checker', 'references', 'slices'],
+    sections: [
+      {
+        heading: 'The Three Rules of Ownership',
+        body: '1. Each value in Rust has a single <strong>owner</strong>.<br>2. There can only be one owner at a time.<br>3. When the owner goes out of scope, the value is <strong>dropped</strong> (memory freed automatically — no garbage collector needed).',
+        callout: { type: 'important', text: 'Heap-allocated types like <code>String</code> and <code>Vec&lt;T&gt;</code> <strong>move</strong> on assignment. Stack-only primitives like <code>i32</code>, <code>bool</code>, and <code>char</code> implement <code>Copy</code>.' }
+      },
+      {
+        heading: 'References and Borrowing',
+        body: 'Instead of transferring ownership into a function, pass a reference: <code>&amp;T</code> for an immutable borrow, or <code>&amp;mut T</code> for a mutable borrow. At any given time, you may have either <strong>one mutable reference</strong> OR <strong>any number of immutable references</strong> — preventing data races at compile time.',
+        code: 'fn calculate_length(s: &String) -> usize {\n    s.len()\n} // s goes out of scope, but it does not own the String, so nothing is dropped.'
+      },
+      {
+        heading: 'The Slice Type (&str, &[T])',
+        body: 'Slices reference a contiguous sequence of elements without taking ownership. String slices have type <code>&amp;str</code> — prefer <code>&amp;str</code> over <code>&amp;String</code> in function signatures so callers can pass either string literals or <code>String</code> references.'
+      }
+    ],
+    quiz: [
+      {
+        q: 'What happens when you write: let s1 = String::from("hi"); let s2 = s1; println!("{s1}");',
+        options: ['It prints "hi"', 'Compile error E0382: borrow of moved value s1', 'It clones s1 automatically', 'It prints an empty string'],
+        answer: 1,
+        explain: 'String is moved from s1 to s2 so there is no double-free. s1 is invalidated.'
+      },
+      {
+        q: 'Which borrowing combination is ALLOWED at the same time in Rust?',
+        options: ['Two &mut T references to the same value', 'One &mut T and one &T overlapping in use', 'Multiple &T immutable references to the same value', 'Returning a reference to a local stack variable'],
+        answer: 2,
+        explain: 'Any number of immutable (&T) borrows can coexist, preventing unexpected mutation.'
+      },
+      {
+        q: 'Why is fn first_word(s: &str) -> &str preferred over fn first_word(s: &String) -> &str?',
+        options: ['It runs faster using unsafe code', 'It accepts both &String and string literals (&str)', 'It clones the string automatically', '&String cannot be borrowed'],
+        answer: 1,
+        explain: '&str is more general and works seamlessly with literals, slices, and &String via deref coercion.'
+      }
+    ],
+    exercise: {
+      id: 'ex04_ownership',
+      title: 'move_semantics1: Borrow Instead of Move',
+      difficulty: 'Easy',
+      mode: 'test',
+      prompt: 'Fix the ownership error so `summarize` can read `title` and `main`/tests can still use `title` afterward.',
+      instructions: 'Change `word_count` to borrow `&str` (or `&String`) instead of taking ownership of `String`.',
+      starterCode: `fn word_count(s: String) -> usize {
+    s.split_whitespace().count()
+}
+
+fn summarize(title: &str) -> (String, usize) {
+    let owned = String::from(title);
+    let count = word_count(owned);
+    // ERROR: owned was moved into word_count!
+    (owned, count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_summarize() {
+        let (title, count) = summarize("Ownership makes Rust safe");
+        assert_eq!(title, "Ownership makes Rust safe");
+        assert_eq!(count, 4);
+    }
+}
+`,
+      hints: [
+        'Change the parameter of word_count from `s: String` to `s: &str`.',
+        'Pass `&owned` when calling `word_count(&owned)`.'
+      ],
+      solution: `fn word_count(s: &str) -> usize {
+    s.split_whitespace().count()
+}
+
+fn summarize(title: &str) -> (String, usize) {
+    let owned = String::from(title);
+    let count = word_count(&owned);
+    (owned, count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_summarize() {
+        let (title, count) = summarize("Ownership makes Rust safe");
+        assert_eq!(title, "Ownership makes Rust safe");
+        assert_eq!(count, 4);
+    }
+}
+`,
+      errorTips: {
+        E0382: 'Value moved! Borrow it with `&` instead of transferring ownership into the helper function.'
+      }
+    }
+  }
+];
