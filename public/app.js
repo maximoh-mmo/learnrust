@@ -302,6 +302,9 @@
           </div>
         `).join('')}
       </section>
+      <p style="margin-top:28px;padding-top:16px;border-top:1px solid var(--border);font-size:0.8rem;color:var(--text-muted);">
+        Independent learning project inspired by <em>The Rust Programming Language</em> (MIT/Apache-2.0) and <em>Rustlings</em> (MIT). Original lessons, quizzes, and Rustlings-style exercises released under the MIT License.
+      </p>
     `;
 
     document.getElementById('resumeBtn').addEventListener('click', () => {
@@ -350,7 +353,7 @@
         </button>
         <span class="tab-sep" aria-hidden="true">›</span>
         <button class="tab-btn ${tab === 'ide' ? 'active' : ''}" data-tab="ide">
-          <span class="step-num">3</span> Rustlings IDE ${exState?.passed ? '<span class="tab-check">✓</span>' : ''}
+          <span class="step-num">3</span> Coding Lab ${exState?.passed ? '<span class="tab-check">✓</span>' : ''}
         </button>
         <span class="tab-sep" aria-hidden="true">›</span>
         <button class="tab-btn ${tab === 'summary' ? 'active' : ''}" data-tab="summary">
@@ -538,7 +541,7 @@
     footer.className = 'lesson-footer';
     footer.innerHTML = `
       <button class="btn" id="quizBackLessonBtn">← Back to Lesson</button>
-      <button class="btn btn-primary" id="quizNextIdeBtn">Continue to Rustlings IDE →</button>
+      <button class="btn btn-primary" id="quizNextIdeBtn">Continue to Coding Lab →</button>
     `;
     container.innerHTML = '';
     container.appendChild(quizWrap);
@@ -558,7 +561,7 @@
         saveState();
         renderSidebar();
       },
-      'Continue to Rustlings IDE →'
+      'Continue to Coding Lab →'
     );
 
     document.getElementById('quizBackLessonBtn').addEventListener('click', () => {
@@ -821,7 +824,7 @@
           <strong>${allDone ? `✓ Chapter ${ch.id} Complete!` : `Chapter ${ch.id} Recap`}</strong>
           <div style="color:var(--text-muted);font-size:0.9rem;margin-top:2px;">
             ${allDone
-              ? 'You finished the lesson, passed the quiz, and solved the Rustlings task.'
+              ? 'You finished the lesson, passed the quiz, and solved the Coding Lab task.'
               : 'Review your progress and key takeaways before moving on.'}
           </div>
         </div>
@@ -846,7 +849,7 @@
           ${!quizState?.passed ? `<button class="btn btn-sm" style="margin-top:10px;" id="sumGoQuiz">Take Quiz →</button>` : ''}
         </div>
         <div class="stat-card">
-          <div class="stat-label">3. Rustlings IDE</div>
+          <div class="stat-label">3. Coding Lab</div>
           <div class="stat-value" style="font-size:1.15rem;color:${exState?.passed ? 'var(--success)' : 'var(--text-muted)'};">
             ${exState?.passed ? '✓ Solved' : 'Not solved yet'}
           </div>
@@ -866,7 +869,7 @@
       </article>
 
       <div class="lesson-footer">
-        <button class="btn" id="summaryBackIdeBtn">← Back to Rustlings IDE</button>
+        <button class="btn" id="summaryBackIdeBtn">← Back to Coding Lab</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${testAfter ? `<button class="btn btn-primary" id="summaryFooterMilestoneBtn">★ ${esc(testAfter.title)} →</button>` : ''}
           ${nextCh ? `<button class="btn ${testAfter ? '' : 'btn-primary'}" id="summaryFooterNextBtn">Next: Ch. ${nextCh.id}: ${esc(nextCh.title)} →</button>` : ''}

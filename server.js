@@ -343,7 +343,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, async () => {
   const rustcVersion = await getRustcVersion();
-  console.log(`\n  Rustlings & The Book — Interactive Rust Learning Platform`);
+  console.log(`\n  LearnRust — Interactive Rust Learning & Coding Lab`);
   console.log(`  URL:   http://${HOST}:${PORT}`);
   console.log(`  rustc: ${rustcVersion || 'NOT FOUND (check PATH)'}\n`);
 });
