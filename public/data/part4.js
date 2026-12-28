@@ -200,7 +200,7 @@ mod tests {
       title: 'api1: Clean Re-Export with pub use',
       difficulty: 'Easy',
       mode: 'test',
-      prompt: 'Re-export `color` and `mix` from the `art` module using `pub use` so consumers can access `art::PrimaryColor` directly.',
+      prompt: 'Re-export `PrimaryColor` and `mix` from the `art` module using `pub use` so consumers can access `art::PrimaryColor` and `art::mix` directly.',
       instructions: 'Add `pub use` statements inside `mod art` without moving the inner modules.',
       starterCode: `mod art {
     // TODO: Re-export PrimaryColor from kinds and mix from utils
@@ -352,6 +352,7 @@ mod tests {
     fn test_list_len() {
         let list = Cons(1, Box::new(Cons(2, Box::new(Cons(3, Box::new(Nil))))));
         assert_eq!(list.len(), 3);
+        assert_eq!(Nil.len(), 0);
     }
 }
 `,
@@ -381,6 +382,7 @@ mod tests {
     fn test_list_len() {
         let list = Cons(1, Box::new(Cons(2, Box::new(Cons(3, Box::new(Nil))))));
         assert_eq!(list.len(), 3);
+        assert_eq!(Nil.len(), 0);
     }
 }
 `,

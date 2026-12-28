@@ -83,9 +83,16 @@ mod tests {
     fn test_rectangle() {
         let r1 = Rectangle { width: 30, height: 50 };
         let r2 = Rectangle { width: 10, height: 40 };
+        let same = Rectangle { width: 30, height: 50 };
+        let same_width = Rectangle { width: 30, height: 40 };
+        let same_height = Rectangle { width: 10, height: 50 };
         assert_eq!(r1.area(), 1500);
+        assert_eq!(r2.area(), 400);
         assert!(r1.can_hold(&r2));
         assert!(!r2.can_hold(&r1));
+        assert!(!r1.can_hold(&same));
+        assert!(!r1.can_hold(&same_width));
+        assert!(!r1.can_hold(&same_height));
     }
 }
 `,
@@ -117,9 +124,16 @@ mod tests {
     fn test_rectangle() {
         let r1 = Rectangle { width: 30, height: 50 };
         let r2 = Rectangle { width: 10, height: 40 };
+        let same = Rectangle { width: 30, height: 50 };
+        let same_width = Rectangle { width: 30, height: 40 };
+        let same_height = Rectangle { width: 10, height: 50 };
         assert_eq!(r1.area(), 1500);
+        assert_eq!(r2.area(), 400);
         assert!(r1.can_hold(&r2));
         assert!(!r2.can_hold(&r1));
+        assert!(!r1.can_hold(&same));
+        assert!(!r1.can_hold(&same_width));
+        assert!(!r1.can_hold(&same_height));
     }
 }
 `,

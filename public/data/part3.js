@@ -69,6 +69,7 @@ mod tests {
     fn test_parse_and_double() {
         assert_eq!(parse_and_double("21"), Ok(42));
         assert_eq!(parse_and_double(" 5 "), Ok(10));
+        assert_eq!(parse_and_double("0"), Ok(0));
         assert!(parse_and_double("-3").is_err());
         assert!(parse_and_double("abc").is_err());
     }
@@ -94,6 +95,7 @@ mod tests {
     fn test_parse_and_double() {
         assert_eq!(parse_and_double("21"), Ok(42));
         assert_eq!(parse_and_double(" 5 "), Ok(10));
+        assert_eq!(parse_and_double("0"), Ok(0));
         assert!(parse_and_double("-3").is_err());
         assert!(parse_and_double("abc").is_err());
     }
@@ -156,7 +158,7 @@ mod tests {
       difficulty: 'Medium',
       mode: 'test',
       prompt: 'Fix the missing lifetime specifier in `longest` so the borrow checker is happy.',
-      instructions: 'Add lifetime parameter `\'a` linking both input slices to the returned slice.',
+      instructions: 'Add lifetime parameter `\'a` linking both input slices to the returned slice. Return `x` if both slices have the same length.',
       starterCode: `// TODO: Add lifetime annotations
 fn longest(x: &str, y: &str) -> &str {
     if x.len() >= y.len() {
@@ -175,6 +177,8 @@ mod tests {
         let a = String::from("rust");
         let b = "cargo";
         assert_eq!(longest(a.as_str(), b), "cargo");
+        assert_eq!(longest("alpha", "beta"), "alpha");
+        assert_eq!(longest("first", "other"), "first");
     }
 }
 `,
@@ -199,6 +203,8 @@ mod tests {
         let a = String::from("rust");
         let b = "cargo";
         assert_eq!(longest(a.as_str(), b), "cargo");
+        assert_eq!(longest("alpha", "beta"), "alpha");
+        assert_eq!(longest("first", "other"), "first");
     }
 }
 `,
@@ -471,6 +477,7 @@ mod tests {
     fn test_search() {
         let contents = "Rust:\nsafe, fast, productive.\nPick three.\nTrust me.";
         assert_eq!(search("duct", contents), vec!["safe, fast, productive."]);
+        assert!(search("RUST", contents).is_empty());
         assert_eq!(
             search_case_insensitive("rUsT", contents),
             vec!["Rust:", "Trust me."]
@@ -505,6 +512,7 @@ mod tests {
     fn test_search() {
         let contents = "Rust:\nsafe, fast, productive.\nPick three.\nTrust me.";
         assert_eq!(search("duct", contents), vec!["safe, fast, productive."]);
+        assert!(search("RUST", contents).is_empty());
         assert_eq!(
             search_case_insensitive("rUsT", contents),
             vec!["Rust:", "Trust me."]

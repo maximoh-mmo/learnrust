@@ -186,11 +186,16 @@ mod tests {
 
     #[test]
     fn test_status() {
+        assert_eq!(classify_status(199), "other");
         assert_eq!(classify_status(200), "ok");
-        assert_eq!(classify_status(204), "ok");
-        assert_eq!(classify_status(404), "client_error");
-        assert_eq!(classify_status(503), "server_error");
+        assert_eq!(classify_status(299), "ok");
         assert_eq!(classify_status(301), "other");
+        assert_eq!(classify_status(399), "other");
+        assert_eq!(classify_status(400), "client_error");
+        assert_eq!(classify_status(499), "client_error");
+        assert_eq!(classify_status(500), "server_error");
+        assert_eq!(classify_status(599), "server_error");
+        assert_eq!(classify_status(600), "other");
     }
 }
 `,
@@ -213,11 +218,16 @@ mod tests {
 
     #[test]
     fn test_status() {
+        assert_eq!(classify_status(199), "other");
         assert_eq!(classify_status(200), "ok");
-        assert_eq!(classify_status(204), "ok");
-        assert_eq!(classify_status(404), "client_error");
-        assert_eq!(classify_status(503), "server_error");
+        assert_eq!(classify_status(299), "ok");
         assert_eq!(classify_status(301), "other");
+        assert_eq!(classify_status(399), "other");
+        assert_eq!(classify_status(400), "client_error");
+        assert_eq!(classify_status(499), "client_error");
+        assert_eq!(classify_status(500), "server_error");
+        assert_eq!(classify_status(599), "server_error");
+        assert_eq!(classify_status(600), "other");
     }
 }
 `,
@@ -497,7 +507,7 @@ mod tests {
       title: 'async1: Implement a Manual Future Poll',
       difficulty: 'Medium',
       mode: 'test',
-      prompt: 'Implement a tiny synchronous poller that drives a `Future` returning `Poll::Ready(42)` without external crates.',
+      prompt: 'Implement a tiny synchronous poller that drives a `Future` returning `Poll::Ready(self.0)` without external crates.',
       instructions: 'Implement `Future` for `ReadyValue` so `poll` returns `Poll::Ready(self.0)`.',
       starterCode: `use std::future::Future;
 use std::pin::Pin;
@@ -535,6 +545,7 @@ mod tests {
     #[test]
     fn test_ready_future() {
         assert_eq!(block_on_ready(ReadyValue(42)), 42);
+        assert_eq!(block_on_ready(ReadyValue(7)), 7);
     }
 }
 `,
@@ -576,6 +587,7 @@ mod tests {
     #[test]
     fn test_ready_future() {
         assert_eq!(block_on_ready(ReadyValue(42)), 42);
+        assert_eq!(block_on_ready(ReadyValue(7)), 7);
     }
 }
 `,
