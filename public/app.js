@@ -819,13 +819,15 @@
             .replace(/\s+/g, ' ')
             .trim();
           const protectedText = plain
+            .replace(/\.\.\./g, '__ELLIP__')
             .replace(/\be\.g\./gi, 'e__g__')
             .replace(/\bi\.e\./gi, 'i__e__')
             .replace(/\bvs\./gi, 'vs__')
             .replace(/\betc\./gi, 'etc__')
             .replace(/([a-zA-Z0-9_])\.([a-zA-Z0-9_])/g, '$1__DOT__$2');
-          const m = protectedText.match(/^.+?[.!?](?=\s|$)/);
+          const m = protectedText.match(/^.+?[.!?](?=\s+[A-Z"'`]|$)/);
           const firstSentence = (m ? m[0] : protectedText)
+            .replace(/__ELLIP__/g, '...')
             .replace(/__DOT__/g, '.')
             .replace(/e__g__/g, 'e.g.')
             .replace(/i__e__/g, 'i.e.')
