@@ -813,8 +813,25 @@
     const takeaways = (ch.summary && ch.summary.length)
       ? ch.summary
       : ch.sections.map((s) => {
-          const plain = String(s.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-          const firstSentence = (plain.match(/^[^.!?]+[.!?]/) || [plain])[0];
+          const plain = String(s.body || '')
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/<[^>]+>/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const protectedText = plain
+            .replace(/\be\.g\./gi, 'e__g__')
+            .replace(/\bi\.e\./gi, 'i__e__')
+            .replace(/\bvs\./gi, 'vs__')
+            .replace(/\betc\./gi, 'etc__')
+            .replace(/([a-zA-Z0-9_])\.([a-zA-Z0-9_])/g, '$1__DOT__$2');
+          const m = protectedText.match(/^.+?[.!?](?=\s|$)/);
+          const firstSentence = (m ? m[0] : protectedText)
+            .replace(/__DOT__/g, '.')
+            .replace(/e__g__/g, 'e.g.')
+            .replace(/i__e__/g, 'i.e.')
+            .replace(/vs__/g, 'vs.')
+            .replace(/etc__/g, 'etc.')
+            .trim();
           return `<strong>${esc(s.heading)}:</strong> ${esc(firstSentence)}`;
         });
 
