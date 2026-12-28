@@ -25,6 +25,7 @@
       lessonsRead: {},
       quizzes: {},       // chapterId -> { score, total, passed }
       exercises: {},     // chapterId -> { passed, lastCode }
+      exercisesById: {}, // exerciseId -> { passed, lastCode }
       tests: {},         // testId -> { score, total, passed }
       scratchpadCode: 'fn main() {\n    let langs = ["C", "Go", "Rust"];\n    for lang in langs {\n        println!("Hello, {lang}!");\n    }\n}\n'
     };
@@ -194,6 +195,7 @@
     else if (view.type === 'chapter') location.hash = `#/chapter/${view.id}/${view.tab || 'lesson'}`;
     else if (view.type === 'test') location.hash = `#/test/${view.id}`;
     else if (view.type === 'scratchpad') location.hash = '#/scratchpad';
+    else if (view.type === 'reference') location.hash = '#/reference';
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -214,6 +216,9 @@
     if (hash === '#/scratchpad') {
       return { type: 'scratchpad' };
     }
+    if (hash === '#/reference') {
+      return { type: 'reference' };
+    }
     return { type: 'home' };
   }
 
@@ -222,6 +227,7 @@
     const quizPassed = Object.values(state.quizzes).filter((q) => q?.passed).length;
     const exPassed = Object.values(state.exercises).filter((e) => e?.passed).length;
     const testsPassed = Object.values(state.tests).filter((t) => t?.passed).length;
+    const totalTasks = CHAPTERS.reduce((s, c) => s + 1 + (c.extraExercises?.length || 0), 0);
 
     const nextCh = CHAPTERS.find((c) => !state.lessonsRead[c.id] || !state.quizzes[c.id]?.passed || !state.exercises[c.id]?.passed) || CHAPTERS[0];
 
@@ -238,12 +244,13 @@
     main.innerHTML = `
       <section class="hero">
         <h1>Learn Rust, the hands-on way.</h1>
-        <p>Follow the complete 20-chapter arc of <em>The Rust Programming Language</em>, reinforce every chapter with quizzes, solve Rustlings-style tasks powered by your local <code>rustc</code> compiler, and pass 5 milestone knowledge tests.</p>
+        <p>Follow the 20-chapter arc of <em>The Rust Programming Language</em> plus a bonus <strong>Async Rust</strong> chapter, reinforce every topic with quizzes, solve <strong>${totalTasks} Rustlings-style tasks</strong> powered by your local <code>rustc</code> compiler, and pass 5 milestone knowledge tests.</p>
         <div class="hero-actions">
           <button class="btn btn-primary" id="resumeBtn">
             ${lessonsCount === 0 ? 'Start Chapter 1' : `Continue: Ch. ${nextCh.id} · ${esc(nextCh.title)}`} →
           </button>
-          <button class="btn" id="heroScratchpadBtn">⚡ Open Rust Scratchpad</button>
+          <button class="btn" id="heroRefBtn">📚 Reference & Cheatsheet</button>
+          <button class="btn" id="heroScratchpadBtn">⚡ Rust Scratchpad</button>
         </div>
       </section>
 
@@ -302,6 +309,9 @@
     });
     document.getElementById('heroScratchpadBtn').addEventListener('click', () => {
       navigate({ type: 'scratchpad' });
+    });
+    document.getElementById('heroRefBtn').addEventListener('click', () => {
+      navigate({ type: 'reference' });
     });
     main.querySelectorAll('[data-open-ch]').forEach((b) => {
       b.addEventListener('click', () => navigate({ type: 'chapter', id: Number(b.dataset.openCh), tab: 'lesson' }));
@@ -560,13 +570,43 @@
   }
 
   function renderIdeTab(container, ch) {
-    const ex = ch.exercise;
-    const saved = state.exercises[ch.id];
-    const initialCode = saved?.lastCode || ex.starterCode;
-    let hintsShown = 0;
+    const allEx = [ch.exercise, ...(ch.extraExercises || [])];
+    let selectedIdx = 0;
 
-    container.innerHTML = `
+    function getExState(ex) {
+      if (state.exercisesById && state.exercisesById[ex.id]) return state.exercisesById[ex.id];
+      if (ex.id === ch.exercise.id && state.exercises[ch.id]) return state.exercises[ch.id];
+      return null;
+    }
+
+    function setExState(ex, patch) {
+      state.exercisesById = state.exercisesById || {};
+      state.exercisesById[ex.id] = { ...(state.exercisesById[ex.id] || {}), ...patch };
+      if (ex.id === ch.exercise.id) {
+        state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), ...patch };
+      }
+      saveState();
+    }
+
+    function drawTask() {
+      const ex = allEx[selectedIdx];
+      const saved = getExState(ex);
+      const initialCode = saved?.lastCode || ex.starterCode;
+      let hintsShown = 0;
+
+      const switcherHtml = allEx.length > 1 ? `
+        <div class="task-switcher" role="tablist" aria-label="Chapter exercises">
+          ${allEx.map((item, idx) => {
+            const done = getExState(item)?.passed;
+            return `<button class="task-pill ${idx === selectedIdx ? 'active' : ''} ${done ? 'solved' : ''}" data-task-idx="${idx}">
+              ${done ? '✓ ' : ''}Task ${idx + 1}: ${esc(item.title.split(':')[0])}
+            </button>`;
+          }).join('')}
+        </div>` : '';
+
+      container.innerHTML = `
       <div class="ide-wrapper">
+        ${switcherHtml}
         <div class="ide-prompt-card">
           <h3>
             <span>${esc(ex.title)}</span>
@@ -614,138 +654,149 @@
       </div>
     `;
 
-    const editor = document.getElementById('codeEditor');
-    document.getElementById('ideBackQuizBtn').addEventListener('click', () => {
-      navigate({ type: 'chapter', id: ch.id, tab: 'quiz' });
-    });
-    document.getElementById('ideNextSummaryBtn').addEventListener('click', () => {
-      navigate({ type: 'chapter', id: ch.id, tab: 'summary' });
-    });
-    const runBtn = document.getElementById('runCodeBtn');
-    const statusEl = document.getElementById('outputStatus');
-    const bodyEl = document.getElementById('outputBody');
-    const timingEl = document.getElementById('runTiming');
-    const coachEl = document.getElementById('coachContainer');
-    const hintsEl = document.getElementById('hintsContainer');
-
-    editor.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        const start = editor.selectionStart;
-        const end = editor.selectionEnd;
-        editor.value = editor.value.slice(0, start) + '    ' + editor.value.slice(end);
-        editor.selectionStart = editor.selectionEnd = start + 4;
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        runBtn.click();
-      }
-    });
-
-    editor.addEventListener('input', () => {
-      state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), lastCode: editor.value };
-      saveState();
-    });
-
-    document.getElementById('resetCodeBtn').addEventListener('click', () => {
-      editor.value = ex.starterCode;
-      state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), lastCode: ex.starterCode };
-      saveState();
-    });
-
-    document.getElementById('hintBtn').addEventListener('click', () => {
-      if (hintsShown < ex.hints.length) hintsShown++;
-      const shown = ex.hints.slice(0, hintsShown);
-      hintsEl.innerHTML = `
-        <div class="hints-box">
-          <strong>Hints (${shown.length}/${ex.hints.length}):</strong>
-          <ul>${shown.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
-        </div>`;
-    });
-
-    document.getElementById('solutionBtn').addEventListener('click', () => {
-      editor.value = ex.solution;
-      state.exercises[ch.id] = { ...(state.exercises[ch.id] || {}), lastCode: ex.solution };
-      saveState();
-    });
-
-    runBtn.addEventListener('click', async () => {
-      runBtn.disabled = true;
-      statusEl.className = 'output-status idle';
-      statusEl.textContent = 'Compiling with rustc…';
-      bodyEl.textContent = '';
-      coachEl.innerHTML = '';
-
-      try {
-        const res = await fetch('/api/run', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code: editor.value,
-            mode: ex.mode,
-            expectedOutput: ex.expectedOutput || ''
-          }),
+      container.querySelectorAll('[data-task-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedIdx = Number(btn.dataset.taskIdx);
+          drawTask();
         });
-        const data = await res.json();
-        if (!data.ok) {
-          statusEl.className = 'output-status fail';
-          statusEl.textContent = 'Runner Error';
-          bodyEl.textContent = data.error || 'Unknown server error.';
-          return;
+      });
+
+      const editor = document.getElementById('codeEditor');
+      document.getElementById('ideBackQuizBtn').addEventListener('click', () => {
+        navigate({ type: 'chapter', id: ch.id, tab: 'quiz' });
+      });
+      document.getElementById('ideNextSummaryBtn').addEventListener('click', () => {
+        navigate({ type: 'chapter', id: ch.id, tab: 'summary' });
+      });
+      const runBtn = document.getElementById('runCodeBtn');
+      const statusEl = document.getElementById('outputStatus');
+      const bodyEl = document.getElementById('outputBody');
+      const timingEl = document.getElementById('runTiming');
+      const coachEl = document.getElementById('coachContainer');
+      const hintsEl = document.getElementById('hintsContainer');
+
+      editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const start = editor.selectionStart;
+          const end = editor.selectionEnd;
+          editor.value = editor.value.slice(0, start) + '    ' + editor.value.slice(end);
+          editor.selectionStart = editor.selectionEnd = start + 4;
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          runBtn.click();
         }
+      });
 
-        timingEl.textContent = `compile ${data.compileMs}ms · run ${data.runMs}ms`;
+      editor.addEventListener('input', () => {
+        setExState(ex, { lastCode: editor.value });
+      });
 
-        if (!data.compiled) {
-          statusEl.className = 'output-status fail';
-          statusEl.textContent = `Compilation Failed ${data.errorCodes.length ? `(${data.errorCodes.join(', ')})` : ''}`;
-          bodyEl.textContent = data.compileStderr || 'No compiler output.';
-          const tips = (data.errorCodes || [])
-            .map((code) => ({ code, tip: (ex.errorTips && ex.errorTips[code]) || ERROR_TIPS_GLOBAL[code] }))
-            .filter((x) => x.tip);
-          if (tips.length) {
-            coachEl.innerHTML = tips.map((t) => `<div class="coach-box"><strong>Coach (${t.code}):</strong> ${esc(t.tip)}</div>`).join('');
+      document.getElementById('resetCodeBtn').addEventListener('click', () => {
+        editor.value = ex.starterCode;
+        setExState(ex, { lastCode: ex.starterCode });
+      });
+
+      document.getElementById('hintBtn').addEventListener('click', () => {
+        if (hintsShown < ex.hints.length) hintsShown++;
+        const shown = ex.hints.slice(0, hintsShown);
+        hintsEl.innerHTML = `
+          <div class="hints-box">
+            <strong>Hints (${shown.length}/${ex.hints.length}):</strong>
+            <ul>${shown.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+          </div>`;
+      });
+
+      document.getElementById('solutionBtn').addEventListener('click', () => {
+        editor.value = ex.solution;
+        setExState(ex, { lastCode: ex.solution });
+      });
+
+      runBtn.addEventListener('click', async () => {
+        runBtn.disabled = true;
+        statusEl.className = 'output-status idle';
+        statusEl.textContent = 'Compiling with rustc…';
+        bodyEl.textContent = '';
+        coachEl.innerHTML = '';
+
+        try {
+          const res = await fetch('/api/run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: editor.value,
+              mode: ex.mode,
+              expectedOutput: ex.expectedOutput || ''
+            }),
+          });
+          const data = await res.json();
+          if (!data.ok) {
+            statusEl.className = 'output-status fail';
+            statusEl.textContent = 'Runner Error';
+            bodyEl.textContent = data.error || 'Unknown server error.';
+            return;
           }
-          return;
-        }
 
-        let outputText = '';
-        if (data.compileWarnings) outputText += `--- warnings ---\n${data.compileWarnings}\n\n`;
-        if (data.stdout) outputText += data.stdout;
-        if (data.stderr) outputText += `\n--- stderr ---\n${data.stderr}`;
-        bodyEl.textContent = outputText.trim() || '(no output)';
+          timingEl.textContent = `compile ${data.compileMs}ms · run ${data.runMs}ms`;
 
-        if (data.success) {
-          statusEl.className = 'output-status pass';
-          statusEl.textContent = ex.mode === 'test'
-            ? `✓ All Tests Passed! (${data.testSummary?.passed || 0} passed)`
-            : '✓ Output Matched — Exercise Solved!';
-          state.exercises[ch.id] = { passed: true, lastCode: editor.value };
-          saveState();
-          renderSidebar();
-          const solveTag = container.querySelector('.ide-prompt-card h3');
-          if (solveTag && !solveTag.textContent.includes('Solved')) {
-            solveTag.insertAdjacentHTML('beforeend', '<span class="tag" style="color:var(--success);border-color:var(--success);">✓ Solved</span>');
+          if (!data.compiled) {
+            statusEl.className = 'output-status fail';
+            statusEl.textContent = `Compilation Failed ${data.errorCodes.length ? `(${data.errorCodes.join(', ')})` : ''}`;
+            bodyEl.textContent = data.compileStderr || 'No compiler output.';
+            const tips = (data.errorCodes || [])
+              .map((code) => ({ code, tip: (ex.errorTips && ex.errorTips[code]) || ERROR_TIPS_GLOBAL[code] }))
+              .filter((x) => x.tip);
+            if (tips.length) {
+              coachEl.innerHTML = tips.map((t) => `<div class="coach-box"><strong>Coach (${t.code}):</strong> ${esc(t.tip)}</div>`).join('');
+            }
+            return;
           }
-        } else {
-          statusEl.className = 'output-status fail';
-          if (data.timedOut) {
-            statusEl.textContent = 'Timed out during execution.';
-          } else if (ex.mode === 'run' && ex.expectedOutput && !data.outputCheckPassed) {
-            statusEl.textContent = `Compiled, but expected output to contain: "${ex.expectedOutput}"`;
-          } else {
+
+          let outputText = '';
+          if (data.compileWarnings) outputText += `--- warnings ---\n${data.compileWarnings}\n\n`;
+          if (data.stdout) outputText += data.stdout;
+          if (data.stderr) outputText += `\n--- stderr ---\n${data.stderr}`;
+          bodyEl.textContent = outputText.trim() || '(no output)';
+
+          if (data.success) {
+            statusEl.className = 'output-status pass';
             statusEl.textContent = ex.mode === 'test'
-              ? `Tests Failed (${data.testSummary?.passed || 0} passed, ${data.testSummary?.failed || 0} failed)`
-              : `Exited with status ${data.exitCode}`;
+              ? `✓ All Tests Passed! (${data.testSummary?.passed || 0} passed)`
+              : '✓ Output Matched — Exercise Solved!';
+            setExState(ex, { passed: true, lastCode: editor.value });
+            renderSidebar();
+            const solveTag = container.querySelector('.ide-prompt-card h3');
+            if (solveTag && !solveTag.textContent.includes('Solved')) {
+              solveTag.insertAdjacentHTML('beforeend', '<span class="tag" style="color:var(--success);border-color:var(--success);">✓ Solved</span>');
+            }
+            const pill = container.querySelector(`[data-task-idx="${selectedIdx}"]`);
+            if (pill && !pill.classList.contains('solved')) {
+              pill.classList.add('solved');
+              pill.textContent = '✓ ' + pill.textContent.trim();
+            }
+          } else {
+            statusEl.className = 'output-status fail';
+            if (data.timedOut) {
+              statusEl.textContent = 'Timed out during execution.';
+            } else if (ex.mode === 'run' && ex.expectedOutput && !data.outputCheckPassed) {
+              statusEl.textContent = `Compiled, but expected output to contain: "${ex.expectedOutput}"`;
+            } else {
+              statusEl.textContent = ex.mode === 'test'
+                ? `Tests Failed (${data.testSummary?.passed || 0} passed, ${data.testSummary?.failed || 0} failed)`
+                : `Exited with status ${data.exitCode}`;
+            }
           }
+        } catch (err) {
+          statusEl.className = 'output-status fail';
+          statusEl.textContent = 'Could not reach local runner server';
+          bodyEl.textContent = String(err);
+        } finally {
+          runBtn.disabled = false;
         }
-      } catch (err) {
-        statusEl.className = 'output-status fail';
-        statusEl.textContent = 'Could not reach local runner server';
-        bodyEl.textContent = String(err);
-      } finally {
-        runBtn.disabled = false;
-      }
-    });
+      });
+    }
+
+    drawTask();
   }
 
   function renderSummaryTab(container, ch) {
@@ -951,6 +1002,81 @@
     document.getElementById('spTestBtn').addEventListener('click', () => runScratch('test'));
   }
 
+  function renderReference(main) {
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Appendix & Quick Lookup</div>
+        <h1>📚 Rust Reference & Cheatsheet</h1>
+        <p class="chapter-subtitle">Derivable traits, smart pointers, compiler error codes, and Rust 2021–2023 idioms in one place.</p>
+      </div>
+
+      <article class="lesson-section">
+        <h2>Derivable Traits (<code>#[derive(...)]</code>)</h2>
+        <div class="ref-table-wrap">
+          <table class="ref-table">
+            <thead><tr><th>Trait</th><th>What it enables</th><th>When to derive</th></tr></thead>
+            <tbody>
+              <tr><td><code>Debug</code></td><td>Formatting with <code>{:?}</code>, <code>{:#?}</code>, and <code>dbg!</code></td><td>Almost every struct/enum you write</td></tr>
+              <tr><td><code>Clone</code></td><td>Explicit deep duplication via <code>.clone()</code></td><td>When callers need an owned copy of heap data</td></tr>
+              <tr><td><code>Copy</code></td><td>Implicit bitwise copy instead of move (requires <code>Clone</code>)</td><td>Small stack-only value types (no heap fields)</td></tr>
+              <tr><td><code>PartialEq</code> / <code>Eq</code></td><td>Equality checks with <code>==</code> and <code>!=</code></td><td>Testing (<code>assert_eq!</code>), value comparisons</td></tr>
+              <tr><td><code>PartialOrd</code> / <code>Ord</code></td><td>Ordering with <code>&lt;</code>, <code>&gt;</code>, sorting, <code>BTreeMap</code> keys</td><td>Sortable types</td></tr>
+              <tr><td><code>Hash</code></td><td>Use as keys in <code>HashMap</code> / <code>HashSet</code></td><td>Custom key types (pair with <code>Eq</code>)</td></tr>
+              <tr><td><code>Default</code></td><td>Zero/default value via <code>T::default()</code></td><td>Config structs and builder patterns</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="lesson-section">
+        <h2>Borrowing & Smart Pointer Matrix</h2>
+        <div class="ref-table-wrap">
+          <table class="ref-table">
+            <thead><tr><th>Type</th><th>Ownership</th><th>Thread-safe?</th><th>Typical use</th></tr></thead>
+            <tbody>
+              <tr><td><code>&amp;T</code></td><td>Shared borrow (immutable)</td><td>If <code>T: Sync</code></td><td>Read-only function parameters</td></tr>
+              <tr><td><code>&amp;mut T</code></td><td>Exclusive borrow (mutable)</td><td>If <code>T: Send</code></td><td>In-place mutation without ownership transfer</td></tr>
+              <tr><td><code>Box&lt;T&gt;</code></td><td>Single owner (heap)</td><td>If <code>T: Send/Sync</code></td><td>Recursive types, trait objects (<code>Box&lt;dyn Trait&gt;</code>)</td></tr>
+              <tr><td><code>Rc&lt;T&gt;</code></td><td>Shared (ref-counted)</td><td>No</td><td>Multiple owners on a single thread</td></tr>
+              <tr><td><code>RefCell&lt;T&gt;</code></td><td>Single owner, runtime borrows</td><td>No</td><td>Interior mutability on a single thread</td></tr>
+              <tr><td><code>Arc&lt;T&gt;</code></td><td>Shared (atomic ref-count)</td><td>Yes</td><td>Multiple owners across OS threads</td></tr>
+              <tr><td><code>Mutex&lt;T&gt;</code></td><td>Synchronized mutable access</td><td>Yes</td><td>Shared mutable state (paired with <code>Arc</code>)</td></tr>
+              <tr><td><code>OnceLock&lt;T&gt;</code></td><td>Write-once lazy init (Rust 1.70)</td><td>Yes</td><td>Thread-safe global/static configuration</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="lesson-section">
+        <h2>Common Compiler Error Codes</h2>
+        <div class="ref-table-wrap">
+          <table class="ref-table">
+            <thead><tr><th>Code</th><th>Meaning</th><th>Typical Fix</th></tr></thead>
+            <tbody>
+              ${Object.entries(ERROR_TIPS_GLOBAL).map(([code, tip]) => `<tr><td><code>${code}</code></td><td colspan="2">${esc(tip)}</td></tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="lesson-section">
+        <h2>Rust 2021–2023 Idioms Quick Reference</h2>
+        <div class="code-block"><pre><code>// 1. let ... else (Rust 1.65)
+let Some(val) = opt else { return; };
+
+// 2. Inline format args (Rust 1.58)
+println!("x = {x}, pretty = {rect:#?}");
+
+// 3. Nested use imports & aliasing
+use std::{cmp::Ordering, io::Result as IoResult};
+
+// 4. Thread-safe lazy initialization (Rust 1.70)
+use std::sync::OnceLock;
+static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
+      </article>
+    `;
+  }
+
   function render() {
     renderSidebar();
     const main = document.getElementById('mainContent');
@@ -965,6 +1091,8 @@
       else renderHome(main);
     } else if (currentView.type === 'scratchpad') {
       renderScratchpad(main);
+    } else if (currentView.type === 'reference') {
+      renderReference(main);
     }
   }
 
@@ -982,6 +1110,10 @@
   document.getElementById('navSearch').addEventListener('input', (e) => {
     searchFilter = e.target.value;
     renderSidebar();
+  });
+  document.getElementById('openReferenceBtn').addEventListener('click', () => {
+    navigate({ type: 'reference' });
+    closeMobileSidebar();
   });
   document.getElementById('openScratchpadBtn').addEventListener('click', () => {
     navigate({ type: 'scratchpad' });

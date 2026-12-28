@@ -247,8 +247,8 @@ mod tests {
         body: 'Rust’s <em>orphan rule</em> prevents implementing an external trait on an external type (for example, implementing <code>fmt::Display</code> directly on <code>Vec&lt;String&gt;</code>). The idiomatic workaround is the <strong>newtype pattern</strong>: wrap the external type in a local single-field tuple struct (<code>struct Wrapper(Vec&lt;String&gt;);</code>) and implement the trait on <code>Wrapper</code> with zero runtime cost.'
       },
       {
-        heading: 'Function Pointers & Declarative Macros',
-        body: 'Regular functions can be passed as function pointers (<code>fn(i32) -&gt; i32</code>). When you need compile-time code generation (like <code>vec![1, 2, 3]</code>), declarative macros built with <code>macro_rules!</code> match syntax patterns and expand into Rust code during compilation.'
+        heading: 'Function Pointers, Supertraits, ! & Macros',
+        body: 'Regular functions can be passed as function pointers (<code>fn(i32) -&gt; i32</code>). Traits can require another trait via <strong>supertraits</strong> (<code>trait OutlinePrint: fmt::Display</code>). The <strong>never type (<code>!</code>)</strong> marks diverging expressions (like <code>return</code> or <code>panic!</code>), and <code>?Sized</code> relaxes the default <code>Sized</code> bound for dynamically sized types like <code>str</code>. For compile-time code generation, Rust supports declarative macros (<code>macro_rules!</code>) and <strong>procedural macros</strong> (custom <code>derive</code>, attribute-like, and function-like macros).'
       }
     ],
     quiz: [
@@ -442,6 +442,140 @@ mod tests {
         let nf = handle_request("GET /nope HTTP/1.1");
         assert!(nf.starts_with("HTTP/1.1 404 NOT FOUND\\r\\n"));
         assert!(nf.contains("Content-Length: 9\\r\\n\\r\\nNot Found"));
+    }
+}
+`,
+      errorTips: {}
+    }
+  },
+  {
+    id: 21,
+    part: 5,
+    partTitle: 'Mastery & Systems',
+    title: 'Bonus: Async Rust & Futures',
+    subtitle: 'async/await, the Future trait, cooperative polling, and modern runtimes',
+    duration: '25 min',
+    tags: ['async', 'await', 'Future', 'Pin'],
+    sections: [
+      {
+        heading: 'Why Async Exists Alongside OS Threads',
+        body: 'OS threads (Chapter 16) excel at CPU-bound parallelism, but each thread consumes significant memory and scheduling overhead. <strong>Async Rust</strong> lets you multiplex thousands of I/O-bound tasks (HTTP requests, sockets, timers) onto a small pool of threads by yielding cooperatively whenever a task is waiting on I/O.'
+      },
+      {
+        heading: 'The Future Trait & Lazy Execution',
+        body: 'An <code>async fn</code> does <em>not</em> execute immediately when called — it returns a lazy state machine implementing <code>std::future::Future</code>, whose core method is <code>poll(self: Pin&lt;&amp;mut Self&gt;, cx: &amp;mut Context&lt;\'_&gt;) -&gt; Poll&lt;Self::Output&gt;</code>. Nothing runs until an <strong>executor/runtime</strong> (such as Tokio or async-std) polls it to <code>Poll::Ready(value)</code>.',
+        code: 'async fn greet() -> &\'static str {\n    "Hello, async Rust!"\n}\n\n// In a runtime like Tokio:\n// let msg = greet().await;'
+      },
+      {
+        heading: 'Rust 2023 Milestone: async fn in Traits',
+        body: 'In December 2023 (<strong>Rust 1.75</strong>), Rust stabilized native <code>async fn</code> and return-position <code>impl Trait</code> inside traits — removing the long-standing requirement for the external <code>#[async_trait]</code> macro in many everyday APIs.',
+        callout: { type: 'tip', text: 'Rust’s standard library defines <code>Future</code> and <code>async</code>/<code>.await</code> syntax, but intentionally leaves the runtime/executor choice to crates like <code>tokio</code> so you can pick what fits embedded, CLI, or web workloads.' }
+      }
+    ],
+    quiz: [
+      {
+        q: 'What happens when you call an `async fn` without `.await`ing or passing it to an executor?',
+        options: ['It runs immediately on a background thread', 'It returns a lazy Future and does no work yet', 'It blocks the main thread', 'It panics at runtime'],
+        answer: 1,
+        explain: 'Rust futures are lazy — they only make progress when polled by an executor or awaited.'
+      },
+      {
+        q: 'What are the two variants of `std::task::Poll<T>` returned by `Future::poll`?',
+        options: ['Ok and Err', 'Some and None', 'Ready(T) and Pending', 'Done and Waiting'],
+        answer: 2,
+        explain: 'poll returns Poll::Ready(val) when complete or Poll::Pending when waiting to be woken.'
+      },
+      {
+        q: 'Why does Rust not include a single built-in async runtime in std?',
+        options: ['Async is deprecated', 'So applications can choose runtimes suited to servers, embedded systems, or single-threaded loops', 'Futures only work in tests', 'OS threads cannot coexist with async'],
+        answer: 1,
+        explain: 'Keeping runtimes in ecosystem crates (like Tokio) avoids forcing one scheduling model on every target.'
+      }
+    ],
+    exercise: {
+      id: 'ex21_async_poll',
+      title: 'async1: Implement a Manual Future Poll',
+      difficulty: 'Medium',
+      mode: 'test',
+      prompt: 'Implement a tiny synchronous poller that drives a `Future` returning `Poll::Ready(42)` without external crates.',
+      instructions: 'Implement `Future` for `ReadyValue` so `poll` returns `Poll::Ready(self.0)`.',
+      starterCode: `use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+struct ReadyValue(i32);
+
+impl Future for ReadyValue {
+    type Output = i32;
+
+    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // TODO: Return Poll::Ready with the inner value
+        Poll::Pending
+    }
+}
+
+fn block_on_ready<F: Future>(mut fut: F) -> F::Output {
+    fn clone(_: *const ()) -> RawWaker { RawWaker::new(std::ptr::null(), &VTABLE) }
+    fn noop(_: *const ()) {}
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
+    let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
+    let mut cx = Context::from_waker(&waker);
+    let mut pinned = unsafe { Pin::new_unchecked(&mut fut) };
+    loop {
+        if let Poll::Ready(val) = pinned.as_mut().poll(&mut cx) {
+            return val;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ready_future() {
+        assert_eq!(block_on_ready(ReadyValue(42)), 42);
+    }
+}
+`,
+      hints: [
+        'Inside `poll`, return `Poll::Ready(self.0)`.'
+      ],
+      solution: `use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+struct ReadyValue(i32);
+
+impl Future for ReadyValue {
+    type Output = i32;
+
+    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        Poll::Ready(self.0)
+    }
+}
+
+fn block_on_ready<F: Future>(mut fut: F) -> F::Output {
+    fn clone(_: *const ()) -> RawWaker { RawWaker::new(std::ptr::null(), &VTABLE) }
+    fn noop(_: *const ()) {}
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
+    let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
+    let mut cx = Context::from_waker(&waker);
+    let mut pinned = unsafe { Pin::new_unchecked(&mut fut) };
+    loop {
+        if let Poll::Ready(val) = pinned.as_mut().poll(&mut cx) {
+            return val;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ready_future() {
+        assert_eq!(block_on_ready(ReadyValue(42)), 42);
     }
 }
 `,

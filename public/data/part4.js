@@ -91,7 +91,61 @@ mod tests {
 }
 `,
       errorTips: {}
+    },
+    extraExercises: [
+      {
+        id: 'ex13_closures',
+        title: 'closures1: Custom Filter Closure',
+        difficulty: 'Easy',
+        mode: 'test',
+        prompt: 'Implement `keep_matching` taking a closure predicate `F: Fn(&i32) -> bool`.',
+        instructions: 'Filter `nums` using `predicate` and collect matching numbers into a `Vec<i32>`.',
+        starterCode: `fn keep_matching<F>(nums: &[i32], predicate: F) -> Vec<i32>
+where
+    F: Fn(&i32) -> bool,
+{
+    // TODO: Filter nums using predicate and collect into Vec<i32>
+    let _ = (nums, predicate);
+    vec![]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_keep_matching() {
+        let min = 10;
+        let out = keep_matching(&[3, 10, 15, 7, 22], |&n| n >= min);
+        assert_eq!(out, vec![10, 15, 22]);
     }
+}
+`,
+        hints: [
+          'Call `nums.iter().copied().filter(|n| predicate(n)).collect()`.'
+        ],
+        solution: `fn keep_matching<F>(nums: &[i32], predicate: F) -> Vec<i32>
+where
+    F: Fn(&i32) -> bool,
+{
+    nums.iter().copied().filter(|n| predicate(n)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_keep_matching() {
+        let min = 10;
+        let out = keep_matching(&[3, 10, 15, 7, 22], |&n| n >= min);
+        assert_eq!(out, vec![10, 15, 22]);
+    }
+}
+`,
+        errorTips: {}
+      }
+    ]
   },
   {
     id: 14,
@@ -333,7 +387,88 @@ mod tests {
       errorTips: {
         E0072: 'Recursive type has infinite size! Wrap the inner `List` with `Box<List>`.'
       }
+    },
+    extraExercises: [
+      {
+        id: 'ex15_refcell',
+        title: 'refcell1: Interior Mutability Log',
+        difficulty: 'Medium',
+        mode: 'test',
+        prompt: 'Record messages inside `Logger` through an immutable `&self` method using `RefCell<Vec<String>>`.',
+        instructions: 'Push `msg.to_string()` into `self.entries.borrow_mut()`.',
+        starterCode: `use std::cell::RefCell;
+
+struct Logger {
+    entries: RefCell<Vec<String>>,
+}
+
+impl Logger {
+    fn new() -> Self {
+        Self { entries: RefCell::new(vec![]) }
     }
+
+    fn log(&self, msg: &str) {
+        // TODO: Mutate entries via borrow_mut()
+        let _ = msg;
+    }
+
+    fn count(&self) -> usize {
+        self.entries.borrow().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_logger() {
+        let logger = Logger::new();
+        logger.log("started");
+        logger.log("ready");
+        assert_eq!(logger.count(), 2);
+    }
+}
+`,
+        hints: [
+          'Use `self.entries.borrow_mut().push(msg.to_string());`.'
+        ],
+        solution: `use std::cell::RefCell;
+
+struct Logger {
+    entries: RefCell<Vec<String>>,
+}
+
+impl Logger {
+    fn new() -> Self {
+        Self { entries: RefCell::new(vec![]) }
+    }
+
+    fn log(&self, msg: &str) {
+        self.entries.borrow_mut().push(msg.to_string());
+    }
+
+    fn count(&self) -> usize {
+        self.entries.borrow().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_logger() {
+        let logger = Logger::new();
+        logger.log("started");
+        logger.log("ready");
+        assert_eq!(logger.count(), 2);
+    }
+}
+`,
+        errorTips: {}
+      }
+    ]
   },
   {
     id: 16,
@@ -355,8 +490,8 @@ mod tests {
         code: 'use std::sync::mpsc;\nlet (tx, rx) = mpsc::channel();\nstd::thread::spawn(move || { tx.send("ping").unwrap(); });\nprintln!("{}", rx.recv().unwrap());'
       },
       {
-        heading: 'Shared-State Concurrency: Arc<Mutex<T>>',
-        body: '<code>Rc&lt;T&gt;</code> and <code>RefCell&lt;T&gt;</code> are <em>not</em> thread-safe (they do not implement the <code>Send</code>/<code>Sync</code> marker traits). Across threads, pair <strong><code>Arc&lt;T&gt;</code></strong> (Atomic Reference Counting) with <strong><code>Mutex&lt;T&gt;</code></strong> (mutual exclusion). Calling <code>.lock().unwrap()</code> returns a <code>MutexGuard</code> smart pointer — and thanks to <code>Drop</code> (RAII), the lock is <strong>automatically unlocked when the guard goes out of scope</strong>.',
+        heading: 'Shared-State Concurrency: Arc<Mutex<T>> & OnceLock',
+        body: '<code>Rc&lt;T&gt;</code> and <code>RefCell&lt;T&gt;</code> are <em>not</em> thread-safe because they do not implement the <strong><code>Send</code></strong> (safe to move across threads) or <strong><code>Sync</code></strong> (safe to share references across threads) marker traits. Across threads, pair <strong><code>Arc&lt;T&gt;</code></strong> (Atomic Reference Counting) with <strong><code>Mutex&lt;T&gt;</code></strong> (mutual exclusion). Calling <code>.lock().unwrap()</code> returns a <code>MutexGuard</code> smart pointer — and thanks to <code>Drop</code> (RAII), the lock is <strong>automatically unlocked when the guard goes out of scope</strong>. For one-time thread-safe lazy initialization (stabilized in Rust 1.70), use <strong><code>std::sync::OnceLock&lt;T&gt;</code></strong>.',
         code: 'let counter = Arc::new(Mutex::new(0));\nlet c = Arc::clone(&counter);\nlet handle = thread::spawn(move || {\n    let mut num = c.lock().unwrap();\n    *num += 1;\n}); // MutexGuard drops here -> lock released automatically!',
         callout: { type: 'important', text: 'In Rust edition 2021, avoid returning <code>*counter.lock().unwrap()</code> as the tail expression of the same block where <code>counter</code> is declared — bind it to a local variable first (<code>let result = *counter.lock().unwrap(); result</code>) so the guard drops before <code>counter</code>.' }
       }

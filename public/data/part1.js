@@ -203,7 +203,7 @@ mod tests {
       },
       {
         heading: 'Scalar & Compound Data Types',
-        body: 'Rust is statically typed. Its four scalar types are <strong>integers</strong> (<code>i32</code> default, <code>u32</code>, <code>i64</code>, <code>usize</code>, etc.), <strong>floating-point numbers</strong> (<code>f64</code> default, <code>f32</code>), <strong>booleans</strong> (<code>bool</code>), and <strong>characters</strong> (<code>char</code>, 4-byte Unicode scalar values). Its two primitive compound types are fixed-length <strong>tuples</strong> (mixed types, e.g. <code>(i32, f64, bool)</code>) and fixed-length <strong>arrays</strong> (single type, e.g. <code>[i32; 5]</code>).'
+        body: 'Rust is statically typed. Its four scalar types are <strong>integers</strong> (<code>i32</code> default, <code>u32</code>, <code>i64</code>, <code>usize</code>, etc.; readable underscores like <code>1_000_000</code> are allowed), <strong>floating-point numbers</strong> (<code>f64</code> default, <code>f32</code>), <strong>booleans</strong> (<code>bool</code>), and <strong>characters</strong> (<code>char</code>, 4-byte Unicode scalar values). In debug builds, integer overflow panics; use explicit methods like <code>wrapping_add</code>, <code>checked_add</code>, or <code>saturating_add</code> when overflow behavior matters. Its two primitive compound types are fixed-length <strong>tuples</strong> (mixed types, e.g. <code>(i32, f64, bool)</code>) and fixed-length <strong>arrays</strong> (single type, e.g. <code>[i32; 5]</code>).'
       },
       {
         heading: 'Functions, Statements vs. Expressions',
@@ -396,6 +396,58 @@ mod tests {
       errorTips: {
         E0382: 'Value moved! Borrow it with `&` instead of transferring ownership into the helper function.'
       }
+    },
+    extraExercises: [
+      {
+        id: 'ex04_slices',
+        title: 'slices1: Return First Word as &str',
+        difficulty: 'Easy',
+        mode: 'test',
+        prompt: 'Implement `first_word(s: &str) -> &str` without allocating a new String.',
+        instructions: 'Return the slice up to the first space byte, or the whole slice if there are no spaces.',
+        starterCode: `fn first_word(s: &str) -> &str {
+    // TODO: Return a slice of s up to the first space
+    let _ = s;
+    ""
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_first_word() {
+        assert_eq!(first_word("hello rust"), "hello");
+        assert_eq!(first_word("single"), "single");
+        assert_eq!(first_word(""), "");
     }
+}
+`,
+        hints: [
+          'Convert to bytes with `let bytes = s.as_bytes();` or use `s.find(\' \')`.',
+          'With `s.find(\' \')`: `match s.find(\' \') { Some(i) => &s[..i], None => s }`.'
+        ],
+        solution: `fn first_word(s: &str) -> &str {
+    match s.find(' ') {
+        Some(i) => &s[..i],
+        None => s,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_first_word() {
+        assert_eq!(first_word("hello rust"), "hello");
+        assert_eq!(first_word("single"), "single");
+        assert_eq!(first_word(""), "");
+    }
+}
+`,
+        errorTips: {}
+      }
+    ]
   }
 ];

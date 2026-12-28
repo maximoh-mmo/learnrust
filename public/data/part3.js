@@ -119,13 +119,13 @@ mod tests {
         code: 'fn largest<T: PartialOrd>(list: &[T]) -> &T {\n    let mut best = &list[0];\n    for item in list {\n        if item > best { best = item; }\n    }\n    best\n}'
       },
       {
-        heading: 'Traits: Shared Behavior & Bounds',
-        body: 'A <strong>trait</strong> defines shared behavior (similar to an interface). You can constrain generic types with <strong>trait bounds</strong> — such as <code>T: PartialOrd</code> to enable <code>&gt;</code>/<code>&lt;</code> comparisons, or <code>T: Display + Clone</code> — using either inline bounds, <code>impl Trait</code> shorthand, or a cleaner <code>where</code> clause.',
-        code: 'trait Summary {\n    fn summarize(&self) -> String;\n}\n\nfn notify(item: &impl Summary) {\n    println!("Breaking: {}", item.summarize());\n}'
+        heading: 'Traits: Shared Behavior, Defaults & Bounds',
+        body: 'A <strong>trait</strong> defines shared behavior (similar to an interface) and can include <strong>default method implementations</strong> that types may inherit or override. You can constrain generic types with <strong>trait bounds</strong> — such as <code>T: PartialOrd</code> to enable <code>&gt;</code>/<code>&lt;</code> comparisons, or <code>T: Display + Clone</code> — using inline bounds, <code>impl Trait</code> shorthand, or a <code>where</code> clause. Standard traits like <code>Display</code>, <code>Default</code>, and <code>From</code>/<code>Into</code> power ergonomic conversions and formatting across the ecosystem.',
+        code: 'trait Summary {\n    fn summarize(&self) -> String {\n        String::from("(Read more...)") // default impl\n    }\n}\n\nfn notify(item: &impl Summary) {\n    println!("Breaking: {}", item.summarize());\n}'
       },
       {
-        heading: 'Lifetimes: Relating Borrow Scopes',
-        body: 'Every reference in Rust has a lifetime — the scope for which it is valid. Most of the time <strong>lifetime elision rules</strong> let the compiler infer them automatically. When a function returns a reference that could come from multiple inputs, you add an explicit annotation like <code>\'a</code>. Lifetimes do <em>not</em> change how long values live at runtime — they simply tell the borrow checker that the returned reference stays valid as long as both inputs do.',
+        heading: 'Lifetimes: Relating Borrow Scopes & Elision Rules',
+        body: 'Every reference in Rust has a lifetime — the scope for which it is valid. Structs holding references must declare them explicitly (<code>struct Excerpt&lt;\'a&gt; { part: &amp;\'a str }</code>). For functions, three <strong>lifetime elision rules</strong> let the compiler infer lifetimes in common cases: (1) each input reference gets its own lifetime, (2) if there is exactly one input lifetime, it is assigned to all output lifetimes, and (3) if a method takes <code>&amp;self</code> or <code>&amp;mut self</code>, its lifetime is assigned to all outputs. When ambiguity remains, annotate explicitly with <code>\'a</code>.',
         code: 'fn longest<\'a>(x: &\'a str, y: &\'a str) -> &\'a str {\n    if x.len() >= y.len() { x } else { y }\n}',
         callout: { type: 'important', text: 'The special lifetime <code>\'static</code> means a reference can live for the entire duration of the program (for example, string literals baked into the binary).' }
       }
@@ -205,7 +205,92 @@ mod tests {
       errorTips: {
         E0106: 'Missing lifetime specifier! Link the input and output references with `\'a`.'
       }
+    },
+    extraExercises: [
+      {
+        id: 'ex10_traits',
+        title: 'traits1: Default Method & Trait Bound',
+        difficulty: 'Medium',
+        mode: 'test',
+        prompt: 'Implement `Summary` for `Article` and use the default `headline` method on `Note`.',
+        instructions: 'Override `headline` for `Article` to return `self.title`, and keep the default impl for `Note`.',
+        starterCode: `trait Summary {
+    fn headline(&self) -> String {
+        String::from("Untitled note")
     }
+}
+
+struct Article {
+    title: String,
+}
+
+struct Note;
+
+// TODO: Implement Summary for Article (returning self.title.clone()) and Note (using default)
+
+fn preview(item: &impl Summary) -> String {
+    format!("Read: {}", item.headline())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_summary() {
+        let a = Article { title: String::from("Rust 2023") };
+        let n = Note;
+        assert_eq!(preview(&a), "Read: Rust 2023");
+        assert_eq!(preview(&n), "Read: Untitled note");
+    }
+}
+`,
+        hints: [
+          'For Article: `impl Summary for Article { fn headline(&self) -> String { self.title.clone() } }`.',
+          'For Note: `impl Summary for Note {}` uses the default implementation.'
+        ],
+        solution: `trait Summary {
+    fn headline(&self) -> String {
+        String::from("Untitled note")
+    }
+}
+
+struct Article {
+    title: String,
+}
+
+struct Note;
+
+impl Summary for Article {
+    fn headline(&self) -> String {
+        self.title.clone()
+    }
+}
+
+impl Summary for Note {}
+
+fn preview(item: &impl Summary) -> String {
+    format!("Read: {}", item.headline())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_summary() {
+        let a = Article { title: String::from("Rust 2023") };
+        let n = Note;
+        assert_eq!(preview(&a), "Read: Rust 2023");
+        assert_eq!(preview(&n), "Read: Untitled note");
+    }
+}
+`,
+        errorTips: {
+          E0277: 'Make sure both `Article` and `Note` implement `Summary`.'
+        }
+      }
+    ]
   },
   {
     id: 11,

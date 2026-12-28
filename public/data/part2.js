@@ -150,9 +150,9 @@ mod tests {
         code: 'match msg {\n    Message::Move { x, y } => println!("Move to ({x}, {y})"),\n    Message::Write(text) => println!("Text: {text}"),\n    _ => println!("Other message"), // catch-all for Quit\n}'
       },
       {
-        heading: 'Concise Control with if let & Combinators',
-        body: 'When you only care about matching <strong>one specific pattern</strong> and want to ignore everything else, <code>if let</code> removes the boilerplate of a single-arm <code>match</code> plus <code>_ =&gt; ()</code>. For simple transformations on <code>Option&lt;T&gt;</code>, helper methods like <code>.map(|n| n * 2)</code> and <code>.unwrap_or(0)</code> keep code concise.',
-        code: 'if let Some(max) = config_max {\n    println!("Max is {max}");\n}\nlet doubled = Some(6).map(|n| n * 2); // Some(12)'
+        heading: 'Concise Control with if let, let else & Combinators',
+        body: 'When you only care about matching <strong>one specific pattern</strong> and want to ignore everything else, <code>if let</code> removes the boilerplate of a single-arm <code>match</code> plus <code>_ =&gt; ()</code>. Stabilized in Rust 1.65, <strong><code>let ... else</code></strong> goes even further for early returns: bind the happy path in the outer scope or diverge (<code>return</code>/<code>continue</code>/<code>break</code>) in the <code>else</code> block. For simple transformations on <code>Option&lt;T&gt;</code>, helper methods like <code>.map(|n| n * 2)</code> and <code>.unwrap_or(0)</code> keep code concise.',
+        code: 'if let Some(max) = config_max {\n    println!("Max is {max}");\n}\n\nlet Some(num) = input.parse::<i32>().ok() else {\n    return; // else block must diverge!\n};\nlet doubled = Some(num).map(|n| n * 2);'
       }
     ],
     quiz: [
@@ -262,7 +262,59 @@ mod tests {
       errorTips: {
         E0004: 'Non-exhaustive match! Handle every variant of `Coin` or `Option`.'
       }
+    },
+    extraExercises: [
+      {
+        id: 'ex06_let_else',
+        title: 'enums3: Early Return with let ... else',
+        difficulty: 'Easy',
+        mode: 'test',
+        prompt: 'Use `let ... else` to unwrap `Option<i32>` and return `-1` when `None`.',
+        instructions: 'Replace the placeholder inside `positive_or_default` using `let Some(n) = val else { return -1; };`.',
+        starterCode: `fn positive_or_default(val: Option<i32>) -> i32 {
+    // TODO: Use let Some(n) = val else { ... };
+    let _ = val;
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_let_else() {
+        assert_eq!(positive_or_default(Some(7)), 7);
+        assert_eq!(positive_or_default(Some(-4)), 4);
+        assert_eq!(positive_or_default(None), -1);
     }
+}
+`,
+        hints: [
+          'Start with `let Some(n) = val else { return -1; };`.',
+          'Return `n.abs()` on the next line.'
+        ],
+        solution: `fn positive_or_default(val: Option<i32>) -> i32 {
+    let Some(n) = val else {
+        return -1;
+    };
+    n.abs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_let_else() {
+        assert_eq!(positive_or_default(Some(7)), 7);
+        assert_eq!(positive_or_default(Some(-4)), 4);
+        assert_eq!(positive_or_default(None), -1);
+    }
+}
+`,
+        errorTips: {}
+      }
+    ]
   },
   {
     id: 7,
@@ -279,7 +331,7 @@ mod tests {
       },
       {
         heading: 'Paths: crate::, super::, and use',
-        body: 'You refer to items using either an <strong>absolute path</strong> starting from the crate root (<code>crate::kitchen::cook</code>) or a <strong>relative path</strong> from the current module. Use <strong><code>super::</code></strong> to step up one level to the parent module (like <code>..</code> in a filesystem). To avoid repeating long paths, bring items into scope with <code>use</code>.',
+        body: 'You refer to items using either an <strong>absolute path</strong> starting from the crate root (<code>crate::kitchen::cook</code>) or a <strong>relative path</strong> from the current module. Use <strong><code>super::</code></strong> to step up one level to the parent module (like <code>..</code> in a filesystem). To avoid repeating long paths, bring items into scope with <code>use</code> — supporting nested paths (<code>use std::{cmp::Ordering, io};</code>), renaming with <code>as</code> (<code>use std::io::Result as IoResult;</code>), and globs (<code>use std::collections::*;</code>, mainly for tests).',
         code: 'mod kitchen {\n    pub fn cook() -> &\'static str { "Pasta" }\n}\n\nmod dining {\n    pub fn serve() -> &\'static str {\n        super::kitchen::cook() // step up to parent module\n    }\n}\n\nuse kitchen::cook;'
       },
       {
@@ -468,6 +520,69 @@ mod tests {
       errorTips: {
         E0308: 'Remember the map keys are `String`, so convert `&str` with `word.to_string()`.'
       }
+    },
+    extraExercises: [
+      {
+        id: 'ex08_vec_stats',
+        title: 'vecs1: Safe Lookup & Sum with Vec',
+        difficulty: 'Easy',
+        mode: 'test',
+        prompt: 'Implement `safe_get_or_zero` and `sum_vec` without panicking on empty or short vectors.',
+        instructions: 'Use `.get(idx)` with `.copied().unwrap_or(0)` and `.iter().sum()`.',
+        starterCode: `fn safe_get_or_zero(nums: &[i32], idx: usize) -> i32 {
+    // TODO: Safely index nums without panicking
+    let _ = (nums, idx);
+    0
+}
+
+fn sum_vec(nums: &[i32]) -> i32 {
+    // TODO: Sum all elements
+    let _ = nums;
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_vec_helpers() {
+        let v = vec![10, 20, 30];
+        assert_eq!(safe_get_or_zero(&v, 1), 20);
+        assert_eq!(safe_get_or_zero(&v, 99), 0);
+        assert_eq!(sum_vec(&v), 60);
+        assert_eq!(sum_vec(&[]), 0);
     }
+}
+`,
+        hints: [
+          '`nums.get(idx).copied().unwrap_or(0)` safely handles out-of-bounds indices.',
+          '`nums.iter().sum()` returns 0 for an empty slice.'
+        ],
+        solution: `fn safe_get_or_zero(nums: &[i32], idx: usize) -> i32 {
+    nums.get(idx).copied().unwrap_or(0)
+}
+
+fn sum_vec(nums: &[i32]) -> i32 {
+    nums.iter().sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_vec_helpers() {
+        let v = vec![10, 20, 30];
+        assert_eq!(safe_get_or_zero(&v, 1), 20);
+        assert_eq!(safe_get_or_zero(&v, 99), 0);
+        assert_eq!(sum_vec(&v), 60);
+        assert_eq!(sum_vec(&[]), 0);
+    }
+}
+`,
+        errorTips: {}
+      }
+    ]
   }
 ];
