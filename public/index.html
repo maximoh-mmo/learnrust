@@ -22,6 +22,7 @@
         <span id="compilerText">Checking rustc…</span>
       </div>
       <div class="progress-pill" id="globalProgressPill" title="Overall mastery progress">0%</div>
+      <button id="syncBtn" class="sync-pill" title="Device backup or optional cross-device sync">☁ Sync</button>
       <button id="themeToggle" class="icon-btn" title="Toggle dark/light theme" aria-label="Toggle theme">☀</button>
     </div>
   </header>
@@ -44,6 +45,19 @@
     <main class="main-content" id="mainContent">
       <div class="loading">Loading Rust curriculum…</div>
     </main>
+  </div>
+
+  <div class="modal-backdrop" id="syncModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="syncModalTitle">Progress & Sync</h2>
+          <p class="modal-sub">Saved automatically on this device. Sign in optionally to sync across devices.</p>
+        </div>
+        <button class="icon-btn" id="closeSyncModal" aria-label="Close sync dialog">✕</button>
+      </div>
+      <div id="syncModalBody"></div>
+    </div>
   </div>
 
   <script src="/data/part1.js"></script>

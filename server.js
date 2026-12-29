@@ -4,11 +4,14 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const DATA_DIR = path.join(__dirname, 'data');
+const STORE_PATH = path.join(DATA_DIR, 'users.json');
 const MAX_BODY_BYTES = 128 * 1024;
 const COMPILE_TIMEOUT_MS = 12000;
 const RUN_TIMEOUT_MS = 5000;
@@ -318,6 +321,157 @@ function serveStatic(req, res, urlPath) {
   });
 }
 
+function loadStore() {
+  try {
+    if (!fs.existsSync(STORE_PATH)) return { users: {}, sessions: {} };
+    const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
+    return {
+      users: parsed.users || {},
+      sessions: parsed.sessions || {},
+    };
+  } catch {
+    return { users: {}, sessions: {} };
+  }
+}
+
+function saveStore(store) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = STORE_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+  fs.renameSync(tmp, STORE_PATH);
+}
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function verifyPassword(password, salt, expectedHash) {
+  const actual = Buffer.from(hashPassword(password, salt), 'hex');
+  const expected = Buffer.from(expectedHash || '', 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function normalizeUsername(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+function isValidUsername(u) {
+  return /^[a-z0-9][a-z0-9_-]{2,23}$/.test(u);
+}
+
+function getBearerToken(req) {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  return token || null;
+}
+
+function getAuthUser(req, store) {
+  const token = getBearerToken(req);
+  if (!token) return null;
+  const username = store.sessions[token];
+  if (!username || !store.users[username]) return null;
+  return { token, username, user: store.users[username] };
+}
+
+async function handleRegister(req, res) {
+  let body;
+  try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+  const username = normalizeUsername(body.username);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!isValidUsername(username)) {
+    return sendJson(res, 400, { ok: false, error: 'Username must be 3–24 chars (letters, numbers, - or _).' });
+  }
+  if (password.length < 6) {
+    return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters.' });
+  }
+  const store = loadStore();
+  if (store.users[username]) {
+    return sendJson(res, 409, { ok: false, error: 'That username is already taken.' });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const token = crypto.randomBytes(24).toString('hex');
+  store.users[username] = {
+    salt,
+    hash: hashPassword(password, salt),
+    progress: (body.progress && typeof body.progress === 'object') ? body.progress : null,
+    updatedAt: new Date().toISOString(),
+  };
+  store.sessions[token] = username;
+  saveStore(store);
+  return sendJson(res, 201, {
+    ok: true,
+    username,
+    token,
+    progress: store.users[username].progress,
+    updatedAt: store.users[username].updatedAt,
+  });
+}
+
+async function handleLogin(req, res) {
+  let body;
+  try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+  const username = normalizeUsername(body.username);
+  const password = typeof body.password === 'string' ? body.password : '';
+  const store = loadStore();
+  const user = store.users[username];
+  if (!user || !verifyPassword(password, user.salt, user.hash)) {
+    return sendJson(res, 401, { ok: false, error: 'Invalid username or password.' });
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  store.sessions[token] = username;
+  saveStore(store);
+  return sendJson(res, 200, {
+    ok: true,
+    username,
+    token,
+    progress: user.progress || null,
+    updatedAt: user.updatedAt || null,
+  });
+}
+
+function handleLogout(req, res) {
+  const store = loadStore();
+  const auth = getAuthUser(req, store);
+  if (auth) {
+    delete store.sessions[auth.token];
+    saveStore(store);
+  }
+  return sendJson(res, 200, { ok: true });
+}
+
+function handleGetProgress(req, res) {
+  const store = loadStore();
+  const auth = getAuthUser(req, store);
+  if (!auth) return sendJson(res, 401, { ok: false, error: 'Not signed in.' });
+  return sendJson(res, 200, {
+    ok: true,
+    username: auth.username,
+    progress: auth.user.progress || null,
+    updatedAt: auth.user.updatedAt || null,
+  });
+}
+
+async function handleSaveProgress(req, res) {
+  const store = loadStore();
+  const auth = getAuthUser(req, store);
+  if (!auth) return sendJson(res, 401, { ok: false, error: 'Not signed in.' });
+  let body;
+  try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+  if (!body.progress || typeof body.progress !== 'object') {
+    return sendJson(res, 400, { ok: false, error: 'Missing progress object.' });
+  }
+  auth.user.progress = body.progress;
+  auth.user.updatedAt = new Date().toISOString();
+  saveStore(store);
+  return sendJson(res, 200, {
+    ok: true,
+    username: auth.username,
+    updatedAt: auth.user.updatedAt,
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = req.url || '/';
 
@@ -327,11 +481,27 @@ const server = http.createServer(async (req, res) => {
       ok: Boolean(rustcVersion),
       rustcVersion,
       nodeVersion: process.version,
+      syncEnabled: true,
     });
   }
 
   if (req.method === 'POST' && url === '/api/run') {
     return handleRun(req, res);
+  }
+  if (req.method === 'POST' && url === '/api/auth/register') {
+    return handleRegister(req, res);
+  }
+  if (req.method === 'POST' && url === '/api/auth/login') {
+    return handleLogin(req, res);
+  }
+  if (req.method === 'POST' && url === '/api/auth/logout') {
+    return handleLogout(req, res);
+  }
+  if (req.method === 'GET' && url === '/api/progress') {
+    return handleGetProgress(req, res);
+  }
+  if (req.method === 'PUT' && url === '/api/progress') {
+    return handleSaveProgress(req, res);
   }
 
   if (req.method === 'GET' || req.method === 'HEAD') {

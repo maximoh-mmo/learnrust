@@ -7,7 +7,7 @@ A self-hosted, zero-dependency learning website mirroring the 20-chapter structu
 - **In-Browser Coding Lab** powered by your local `rustc` compiler offline — with automatic fallback to the public **Rust Playground API** (`play.rust-lang.org`) when hosted statically without a local server. Features **27 original Rustlings-style fix-it tasks** and unit tests, real compiler diagnostics, progressive hints, error-code coaching, and revealable solutions.
 - **5 Milestone Knowledge Tests** after Chapters 4, 8, 12, 16, and 20 to verify cumulative mastery.
 - **Reference & Cheatsheet** covering derivable traits, smart pointers, common compiler error codes, and Rust 2021–2023 idioms.
-- **Dark & Light Theme** inspired by `rust-lang.org`, with progress saved in `localStorage`.
+- **Dark & Light Theme** inspired by `rust-lang.org`, with progress saved automatically on your device (`localStorage`), plus **Export / Import JSON backup** and optional **cross-device account sync** (`☁ Sync`, stored locally in gitignored `data/users.json` when self-hosted).
 
 ## Quick Start
 

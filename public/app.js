@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'learnrust_state_v1';
+  const SESSION_KEY = 'learnrust_session_v1';
   const CHAPTERS = window.LEARN_RUST_CHAPTERS || [];
   const TESTS = window.LEARN_RUST_TESTS || [];
 
@@ -44,14 +45,170 @@
   let state = loadState();
   let currentView = { type: 'home', id: null, tab: 'lesson' };
   let searchFilter = '';
+  let syncEnabled = false;
+  let syncTimer = null;
+  let session = loadSession();
 
-  function saveState() {
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveSession(next) {
+    session = next;
+    try {
+      if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    updateSyncPill();
+  }
+
+  function updateSyncPill() {
+    const btn = document.getElementById('syncBtn');
+    if (!btn) return;
+    if (session?.username) {
+      btn.classList.add('synced');
+      btn.textContent = `☁ @${session.username}`;
+      btn.title = `Signed in as @${session.username} — click to manage sync or backup`;
+    } else {
+      btn.classList.remove('synced');
+      btn.textContent = '☁ Sync';
+      btn.title = 'Saved locally on this device — click to back up or optionally sign in';
+    }
+  }
+
+  function mergeProgress(local, remote) {
+    if (!remote || typeof remote !== 'object') return local;
+    const merged = defaultState();
+    merged.theme = local.theme || remote.theme || 'dark';
+    merged.scratchpadCode = local.scratchpadCode || remote.scratchpadCode || merged.scratchpadCode;
+
+    merged.lessonsRead = { ...(remote.lessonsRead || {}), ...(local.lessonsRead || {}) };
+
+    const quizKeys = new Set([...Object.keys(remote.quizzes || {}), ...Object.keys(local.quizzes || {})]);
+    for (const k of quizKeys) {
+      const a = local.quizzes?.[k];
+      const b = remote.quizzes?.[k];
+      if (!a) merged.quizzes[k] = b;
+      else if (!b) merged.quizzes[k] = a;
+      else merged.quizzes[k] = {
+        score: Math.max(a.score || 0, b.score || 0),
+        total: Math.max(a.total || 0, b.total || 0),
+        passed: Boolean(a.passed || b.passed),
+      };
+    }
+
+    const testKeys = new Set([...Object.keys(remote.tests || {}), ...Object.keys(local.tests || {})]);
+    for (const k of testKeys) {
+      const a = local.tests?.[k];
+      const b = remote.tests?.[k];
+      if (!a) merged.tests[k] = b;
+      else if (!b) merged.tests[k] = a;
+      else merged.tests[k] = {
+        score: Math.max(a.score || 0, b.score || 0),
+        total: Math.max(a.total || 0, b.total || 0),
+        passed: Boolean(a.passed || b.passed),
+      };
+    }
+
+    const exKeys = new Set([...Object.keys(remote.exercises || {}), ...Object.keys(local.exercises || {})]);
+    for (const k of exKeys) {
+      const a = local.exercises?.[k];
+      const b = remote.exercises?.[k];
+      if (!a) merged.exercises[k] = b;
+      else if (!b) merged.exercises[k] = a;
+      else merged.exercises[k] = {
+        passed: Boolean(a.passed || b.passed),
+        lastCode: a.lastCode || b.lastCode || '',
+      };
+    }
+
+    const exByIdKeys = new Set([...Object.keys(remote.exercisesById || {}), ...Object.keys(local.exercisesById || {})]);
+    for (const k of exByIdKeys) {
+      const a = local.exercisesById?.[k];
+      const b = remote.exercisesById?.[k];
+      if (!a) merged.exercisesById[k] = b;
+      else if (!b) merged.exercisesById[k] = a;
+      else merged.exercisesById[k] = {
+        passed: Boolean(a.passed || b.passed),
+        lastCode: a.lastCode || b.lastCode || '',
+      };
+    }
+    return merged;
+  }
+
+  function scheduleSync() {
+    if (!session?.token || !syncEnabled) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => { pushProgressToServer(); }, 1200);
+  }
+
+  async function pushProgressToServer() {
+    if (!session?.token || !syncEnabled) return { ok: false };
+    try {
+      const res = await fetch('/api/progress', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ progress: state }),
+      });
+      if (res.status === 401) {
+        saveSession(null);
+        return { ok: false, error: 'Session expired.' };
+      }
+      const data = await res.json();
+      if (data.ok && data.updatedAt) {
+        saveSession({ ...session, updatedAt: data.updatedAt });
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'Sync unavailable.' };
+    }
+  }
+
+  async function pullAndMergeProgress() {
+    if (!session?.token || !syncEnabled) return;
+    try {
+      const res = await fetch('/api/progress', {
+        headers: { 'Authorization': `Bearer ${session.token}` },
+      });
+      if (res.status === 401) {
+        saveSession(null);
+        return;
+      }
+      const data = await res.json();
+      if (data.ok && data.progress) {
+        state = mergeProgress(state, data.progress);
+        saveStateLocalOnly();
+        applyTheme();
+        render();
+        saveSession({ ...session, updatedAt: data.updatedAt || session.updatedAt });
+      }
+    } catch {
+      // keep working offline with localStorage
+    }
+  }
+
+  function saveStateLocalOnly() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage quota errors
     }
     updateGlobalProgress();
+  }
+
+  function saveState() {
+    saveStateLocalOnly();
+    scheduleSync();
   }
 
   function esc(str) {
@@ -143,13 +300,16 @@
       const data = await res.json();
       if (data.ok && data.rustcVersion) {
         runnerBackend = 'local';
+        syncEnabled = Boolean(data.syncEnabled);
         const short = data.rustcVersion.split('(')[0].trim();
         setCompilerBadge('ok', short, 'Using local rustc runner server');
+        if (syncEnabled && session?.token) pullAndMergeProgress();
         return;
       }
     } catch {
       // No local server or rustc unavailable — fall back to Rust Playground API
     }
+    syncEnabled = false;
     runnerBackend = 'playground';
     setCompilerBadge('ok', 'Playground API', 'Local rustc unavailable — using play.rust-lang.org API');
   }
@@ -1280,7 +1440,165 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     }
   }
 
+  function openSyncModal() {
+    const modal = document.getElementById('syncModal');
+    if (!modal) return;
+    modal.hidden = false;
+    renderSyncModal('');
+  }
+
+  function closeSyncModal() {
+    const modal = document.getElementById('syncModal');
+    if (modal) modal.hidden = true;
+  }
+
+  function renderSyncModal(statusMsg, statusKind = '') {
+    const body = document.getElementById('syncModalBody');
+    if (!body) return;
+    const { done, totalItems, pct } = computeProgress();
+
+    let accountHtml = '';
+    if (!syncEnabled) {
+      accountHtml = `
+        <div class="sync-section">
+          <h3>Cross-Device Account Sync <span class="bonus-tag">Optional</span></h3>
+          <p class="modal-sub">You are currently running without a sync server (static / Playground mode). Your progress stays safely saved on this device, and you can use <strong>Export / Import JSON</strong> below to move it between devices.</p>
+        </div>`;
+    } else if (session?.username) {
+      const updated = session.updatedAt ? new Date(session.updatedAt).toLocaleString() : 'just now';
+      accountHtml = `
+        <div class="sync-section">
+          <h3>Signed in as <code>@${esc(session.username)}</code> <span class="bonus-tag">Synced</span></h3>
+          <p class="modal-sub">Progress auto-syncs across devices using this server. Last synced: ${esc(updated)}.</p>
+          <div class="sync-row">
+            <button class="btn btn-primary btn-sm" id="syncNowBtn">☁ Sync Now</button>
+            <button class="btn btn-sm" id="signOutBtn">Sign Out</button>
+          </div>
+        </div>`;
+    } else {
+      accountHtml = `
+        <div class="sync-section">
+          <h3>Cross-Device Account Sync <span class="bonus-tag">Optional</span></h3>
+          <p class="modal-sub">No account is required. Create a lightweight account or sign in to keep progress synced across devices (existing device progress is merged automatically).</p>
+          <div class="sync-form">
+            <input id="syncUser" type="text" placeholder="Username (3–24 chars)" autocomplete="username" />
+            <input id="syncPass" type="password" placeholder="Password (6+ chars)" autocomplete="current-password" />
+            <div class="sync-row">
+              <button class="btn btn-primary btn-sm" id="loginBtn">Sign In</button>
+              <button class="btn btn-sm" id="registerBtn">Create Account</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    body.innerHTML = `
+      <div class="sync-section">
+        <h3>This Device (Default)</h3>
+        <p class="modal-sub">Current mastery: <strong>${done}/${totalItems} (${pct}%)</strong> saved automatically in browser storage.</p>
+        <div class="sync-row">
+          <button class="btn btn-sm" id="exportProgressBtn">↓ Export Backup (JSON)</button>
+          <button class="btn btn-sm" id="importProgressBtn">↑ Import Backup</button>
+          <input type="file" id="importFileInput" accept="application/json,.json" hidden />
+        </div>
+      </div>
+      ${accountHtml}
+      ${statusMsg ? `<div class="sync-msg ${esc(statusKind)}">${esc(statusMsg)}</div>` : ''}
+    `;
+
+    document.getElementById('exportProgressBtn').addEventListener('click', () => {
+      const payload = { app: 'LearnRust', version: 1, exportedAt: new Date().toISOString(), progress: state };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `learnrust-progress-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      renderSyncModal('Backup exported.', 'ok');
+    });
+
+    const fileInput = document.getElementById('importFileInput');
+    document.getElementById('importProgressBtn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const imported = parsed.progress || parsed;
+        if (!imported || typeof imported !== 'object') throw new Error('Invalid backup format.');
+        state = mergeProgress(state, imported);
+        saveState();
+        applyTheme();
+        render();
+        renderSyncModal('Backup merged into this device!', 'ok');
+      } catch (err) {
+        renderSyncModal(`Import failed: ${err.message}`, 'err');
+      }
+    });
+
+    const syncNow = document.getElementById('syncNowBtn');
+    if (syncNow) {
+      syncNow.addEventListener('click', async () => {
+        const res = await pushProgressToServer();
+        if (res.ok) renderSyncModal('Synced successfully.', 'ok');
+        else renderSyncModal(res.error || 'Sync failed.', 'err');
+      });
+    }
+
+    const signOut = document.getElementById('signOutBtn');
+    if (signOut) {
+      signOut.addEventListener('click', async () => {
+        try {
+          await fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${session.token}` },
+          });
+        } catch {
+          // ignore network error on logout
+        }
+        saveSession(null);
+        renderSyncModal('Signed out. Your progress remains saved on this device.', 'ok');
+      });
+    }
+
+    async function submitAuth(endpoint) {
+      const username = (document.getElementById('syncUser')?.value || '').trim();
+      const password = document.getElementById('syncPass')?.value || '';
+      if (!username || !password) {
+        return renderSyncModal('Enter both a username and password.', 'err');
+      }
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, progress: state }),
+        });
+        const data = await res.json();
+        if (!data.ok) return renderSyncModal(data.error || 'Authentication failed.', 'err');
+        state = mergeProgress(state, data.progress);
+        saveStateLocalOnly();
+        saveSession({ username: data.username, token: data.token, updatedAt: data.updatedAt || null });
+        await pushProgressToServer();
+        applyTheme();
+        render();
+        renderSyncModal(`Signed in as @${data.username}. Local progress merged & synced!`, 'ok');
+      } catch (err) {
+        renderSyncModal(`Request failed: ${err.message}`, 'err');
+      }
+    }
+
+    const loginBtn = document.getElementById('loginBtn');
+    if (loginBtn) loginBtn.addEventListener('click', () => submitAuth('/api/auth/login'));
+    const registerBtn = document.getElementById('registerBtn');
+    if (registerBtn) registerBtn.addEventListener('click', () => submitAuth('/api/auth/register'));
+  }
+
   // Event wiring
+  document.getElementById('syncBtn').addEventListener('click', openSyncModal);
+  document.getElementById('closeSyncModal').addEventListener('click', closeSyncModal);
+  document.getElementById('syncModal').addEventListener('click', (e) => {
+    if (e.target.id === 'syncModal') closeSyncModal();
+  });
   document.getElementById('themeToggle').addEventListener('click', () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     applyTheme();
@@ -1324,6 +1642,7 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
 
   // Boot
   applyTheme();
+  updateSyncPill();
   updateGlobalProgress();
   currentView = parseHash();
   render();
