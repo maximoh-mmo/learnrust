@@ -1926,6 +1926,7 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
           <div class="sync-row">
             <button class="btn btn-primary btn-sm" id="syncNowBtn">☁ Sync Now</button>
             <button class="btn btn-sm" id="signOutBtn">Sign Out</button>
+            <button class="btn btn-sm ghost-btn danger" id="deleteAccountBtn">Delete Account</button>
           </div>
         </div>`;
     } else {
@@ -1935,7 +1936,7 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
           <p class="modal-sub">No account is required. Create a lightweight account or sign in to keep progress synced across devices (existing device progress is merged automatically).</p>
           <div class="sync-form">
             <input id="syncUser" type="text" placeholder="Username (3–24 chars)" autocomplete="username" />
-            <input id="syncPass" type="password" placeholder="Password (6+ chars)" autocomplete="current-password" />
+            <input id="syncPass" type="password" placeholder="Password (8+ chars)" autocomplete="current-password" />
             <div class="sync-row">
               <button class="btn btn-primary btn-sm" id="loginBtn">Sign In</button>
               <button class="btn btn-sm" id="registerBtn">Create Account</button>
@@ -2011,6 +2012,27 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
         }
         saveSession(null);
         renderSyncModal('Signed out. Your progress remains saved on this device.', 'ok');
+      });
+    }
+
+    const deleteAccount = document.getElementById('deleteAccountBtn');
+    if (deleteAccount) {
+      deleteAccount.addEventListener('click', async () => {
+        if (!confirm(`Permanently delete @${session.username} and all synced server data? Your local device progress will remain.`)) {
+          return;
+        }
+        try {
+          const res = await fetch('/api/auth/account', {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${session.token}` },
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) return renderSyncModal(data.error || 'Could not delete account.', 'err');
+          saveSession(null);
+          renderSyncModal('Account and synced data deleted. Local progress remains on this device.', 'ok');
+        } catch (err) {
+          renderSyncModal(`Delete failed: ${err.message}`, 'err');
+        }
       });
     }
 

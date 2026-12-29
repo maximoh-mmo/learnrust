@@ -435,8 +435,8 @@ async function handleRegister(req, res) {
   if (!isValidUsername(username)) {
     return sendJson(res, 400, { ok: false, error: 'Username must be 3–24 chars (letters, numbers, - or _).' });
   }
-  if (password.length < 6) {
-    return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters.' });
+  if (password.length < 8) {
+    return sendJson(res, 400, { ok: false, error: 'Password must be at least 8 characters.' });
   }
   const store = loadStore();
   if (store.users[username]) {
@@ -527,6 +527,19 @@ async function handleSaveProgress(req, res) {
   });
 }
 
+function handleDeleteAccount(req, res) {
+  const store = loadStore();
+  const auth = getAuthUser(req, store);
+  if (!auth) return sendJson(res, 401, { ok: false, error: 'Not signed in.' });
+  delete store.users[auth.username];
+  for (const [tok, entry] of Object.entries(store.sessions)) {
+    const uname = typeof entry === 'string' ? entry : entry.username;
+    if (uname === auth.username) delete store.sessions[tok];
+  }
+  saveStore(store);
+  return sendJson(res, 200, { ok: true });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = req.url || '/';
   const pathname = url.split('?')[0];
@@ -555,6 +568,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && pathname === '/api/auth/logout') {
     return handleLogout(req, res);
+  }
+  if (req.method === 'DELETE' && pathname === '/api/auth/account') {
+    return handleDeleteAccount(req, res);
   }
   if (req.method === 'GET' && pathname === '/api/progress') {
     return handleGetProgress(req, res);

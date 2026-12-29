@@ -5,6 +5,7 @@ import {
   randomHex,
   hashPassword,
   timingSafeEqualHex,
+  pruneExpiredSessions,
 } from '../../../lib/cf-auth.js';
 
 export async function onRequestPost({ request, env }) {
@@ -30,6 +31,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: 'Invalid username or password.' }, 401);
   }
 
+  await pruneExpiredSessions(env);
   const token = randomHex(24);
   const now = new Date().toISOString();
   await env.DB.prepare(

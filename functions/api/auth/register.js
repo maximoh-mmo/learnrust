@@ -6,6 +6,7 @@ import {
   randomHex,
   hashPassword,
   serializeProgress,
+  pruneExpiredSessions,
 } from '../../../lib/cf-auth.js';
 
 export async function onRequestPost({ request, env }) {
@@ -21,8 +22,8 @@ export async function onRequestPost({ request, env }) {
   if (!isValidUsername(username)) {
     return json({ ok: false, error: 'Username must be 3–24 chars (letters, numbers, - or _).' }, 400);
   }
-  if (password.length < 6) {
-    return json({ ok: false, error: 'Password must be at least 6 characters.' }, 400);
+  if (password.length < 8) {
+    return json({ ok: false, error: 'Password must be at least 8 characters.' }, 400);
   }
 
   const existing = await env.DB.prepare('SELECT username FROM users WHERE username = ?')
@@ -41,6 +42,7 @@ export async function onRequestPost({ request, env }) {
   const token = randomHex(24);
   const now = new Date().toISOString();
 
+  await pruneExpiredSessions(env);
   await env.DB.batch([
     env.DB.prepare(
       'INSERT INTO users (username, salt, hash, progress_json, updated_at) VALUES (?, ?, ?, ?, ?)'
