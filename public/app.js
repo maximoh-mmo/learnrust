@@ -105,24 +105,153 @@
     if (btn) btn.textContent = state.theme === 'light' ? '☾' : '☀';
   }
 
-  async function checkHealth() {
+  let runnerBackend = 'unknown'; // 'local' | 'playground'
+
+  function parseErrorCodes(stderr) {
+    const codes = new Set();
+    const re = /error\[(E\d{4})\]/g;
+    let m;
+    while ((m = re.exec(stderr || '')) !== null) {
+      codes.add(m[1]);
+    }
+    return Array.from(codes);
+  }
+
+  function parseTestSummary(output) {
+    const passedMatch = (output || '').match(/(\d+)\s+passed/);
+    const failedMatch = (output || '').match(/(\d+)\s+failed/);
+    return {
+      passed: passedMatch ? Number(passedMatch[1]) : 0,
+      failed: failedMatch ? Number(failedMatch[1]) : 0,
+    };
+  }
+
+  function setCompilerBadge(stateClass, label, title) {
     const badge = document.getElementById('compilerStatus');
     const text = document.getElementById('compilerText');
+    if (!badge || !text) return;
+    badge.classList.remove('ok', 'err');
+    if (stateClass) badge.classList.add(stateClass);
+    text.textContent = label;
+    if (title) badge.title = title;
+  }
+
+  async function checkHealth() {
     try {
       const res = await fetch('/api/health');
+      if (!res.ok) throw new Error('health check failed');
       const data = await res.json();
       if (data.ok && data.rustcVersion) {
-        badge.classList.add('ok');
+        runnerBackend = 'local';
         const short = data.rustcVersion.split('(')[0].trim();
-        text.textContent = short;
-      } else {
-        badge.classList.add('err');
-        text.textContent = 'rustc missing';
+        setCompilerBadge('ok', short, 'Using local rustc runner server');
+        return;
       }
     } catch {
-      badge.classList.add('err');
-      text.textContent = 'server offline';
+      // No local server or rustc unavailable — fall back to Rust Playground API
     }
+    runnerBackend = 'playground';
+    setCompilerBadge('ok', 'Playground API', 'Local rustc unavailable — using play.rust-lang.org API');
+  }
+
+  async function runViaPlayground({ code, mode, expectedOutput }) {
+    const start = Date.now();
+    const res = await fetch('https://play.rust-lang.org/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'stable',
+        mode: 'debug',
+        edition: '2021',
+        crateType: 'bin',
+        tests: mode === 'test',
+        code,
+        backtrace: false,
+      }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `Playground API returned HTTP ${res.status}` };
+    }
+    const raw = await res.json();
+    const elapsedMs = Date.now() - start;
+    const stdout = raw.stdout || '';
+    const stderr = raw.stderr || '';
+    const isCompileError = !raw.success && (
+      /^\s*error(\[E\d{4}\])?:/m.test(stderr) ||
+      stderr.includes('error: aborting due to')
+    );
+
+    if (isCompileError) {
+      return {
+        ok: true,
+        backend: 'playground',
+        compiled: false,
+        success: false,
+        mode,
+        compileStderr: stderr,
+        errorCodes: parseErrorCodes(stderr),
+        stdout: '',
+        stderr: '',
+        exitCode: 101,
+        compileMs: elapsedMs,
+        runMs: 0,
+      };
+    }
+
+    const testSummary = mode === 'test' ? parseTestSummary(stdout + '\n' + stderr) : null;
+    let passed = Boolean(raw.success);
+    let outputCheckPassed = true;
+    if (passed && mode === 'run' && expectedOutput) {
+      outputCheckPassed = stdout.includes(expectedOutput);
+      passed = outputCheckPassed;
+    }
+
+    return {
+      ok: true,
+      backend: 'playground',
+      compiled: true,
+      success: passed,
+      outputCheckPassed,
+      timedOut: false,
+      mode,
+      compileWarnings: stderr.includes('warning:') ? stderr.trim() : '',
+      compileStderr: '',
+      errorCodes: [],
+      stdout,
+      stderr: stderr.includes('warning:') ? '' : stderr,
+      exitCode: raw.success ? 0 : 1,
+      compileMs: elapsedMs,
+      runMs: 0,
+      testSummary,
+    };
+  }
+
+  async function executeRust({ code, mode, expectedOutput = '' }) {
+    if (runnerBackend === 'unknown') {
+      await checkHealth();
+    }
+    if (runnerBackend === 'local') {
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, mode, expectedOutput }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          return { ...data, backend: 'local' };
+        }
+        if (res.status < 500) {
+          const data = await res.json().catch(() => ({}));
+          return { ok: false, error: data.error || `Runner returned HTTP ${res.status}` };
+        }
+      } catch {
+        // Local runner went away mid-session — switch seamlessly to Playground API
+      }
+      runnerBackend = 'playground';
+      setCompilerBadge('ok', 'Playground API', 'Local rustc unavailable — using play.rust-lang.org API');
+    }
+    return runViaPlayground({ code, mode, expectedOutput });
   }
 
   function closeMobileSidebar() {
@@ -744,21 +873,18 @@
       runBtn.addEventListener('click', async () => {
         runBtn.disabled = true;
         statusEl.className = 'output-status idle';
-        statusEl.textContent = 'Compiling with rustc…';
+        statusEl.textContent = runnerBackend === 'playground'
+          ? 'Compiling via Rust Playground API…'
+          : 'Compiling with local rustc…';
         bodyEl.textContent = '';
         coachEl.innerHTML = '';
 
         try {
-          const res = await fetch('/api/run', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              code: editor.value,
-              mode: ex.mode,
-              expectedOutput: ex.expectedOutput || ''
-            }),
+          const data = await executeRust({
+            code: editor.value,
+            mode: ex.mode,
+            expectedOutput: ex.expectedOutput || '',
           });
-          const data = await res.json();
           if (!data.ok) {
             statusEl.className = 'output-status fail';
             statusEl.textContent = 'Runner Error';
@@ -766,7 +892,9 @@
             return;
           }
 
-          timingEl.textContent = `compile ${data.compileMs}ms · run ${data.runMs}ms`;
+          timingEl.textContent = data.backend === 'playground'
+            ? `playground · ${data.compileMs}ms`
+            : `compile ${data.compileMs}ms · run ${data.runMs}ms`;
 
           if (!data.compiled) {
             statusEl.className = 'output-status fail';
@@ -1029,16 +1157,15 @@
 
     async function runScratch(mode) {
       st.className = 'output-status idle';
-      st.textContent = mode === 'test' ? 'Compiling tests…' : 'Compiling…';
+      st.textContent = runnerBackend === 'playground'
+        ? (mode === 'test' ? 'Running tests via Playground API…' : 'Compiling via Playground API…')
+        : (mode === 'test' ? 'Compiling tests…' : 'Compiling…');
       out.textContent = '';
       try {
-        const res = await fetch('/api/run', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: ed.value, mode }),
-        });
-        const data = await res.json();
-        tim.textContent = `compile ${data.compileMs || 0}ms · run ${data.runMs || 0}ms`;
+        const data = await executeRust({ code: ed.value, mode });
+        tim.textContent = data.backend === 'playground'
+          ? `playground · ${data.compileMs || 0}ms`
+          : `compile ${data.compileMs || 0}ms · run ${data.runMs || 0}ms`;
         if (!data.compiled) {
           st.className = 'output-status fail';
           st.textContent = 'Compilation Failed';
