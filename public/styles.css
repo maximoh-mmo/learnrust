@@ -550,6 +550,20 @@ code {
 .ghost-btn:hover { border-color: var(--accent); }
 .ghost-btn.danger { color: var(--text-muted); }
 .ghost-btn.danger:hover { color: var(--error); border-color: var(--error); }
+.bmc-link {
+  text-decoration: none;
+  display: block;
+}
+.bmc-link:hover,
+.bmc-rail-link:hover {
+  text-decoration: none;
+  color: var(--warning);
+  border-color: rgba(251, 191, 36, 0.55);
+  background: var(--warning-soft);
+}
+.bmc-rail-link { text-decoration: none; }
+.bmc-footer-link { color: var(--warning) !important; font-weight: 600; }
+.bmc-footer-link:hover { opacity: 0.9; text-decoration: underline; }
 
 .sidebar-backdrop { display: none; }
 
