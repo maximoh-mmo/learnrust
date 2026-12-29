@@ -22,6 +22,24 @@ The entire live site lives in `public/` and needs **no build step** and **no bac
    - `public/_headers` automatically applies strict security headers (`Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) and cache rules.
    - Code execution runs safely in the browser via the official `play.rust-lang.org` Playground API (zero arbitrary-code risk on your infrastructure).
 
+### Optional: Cross-Device User Sync (Cloudflare Pages Functions + D1)
+
+This repo includes ready-to-use serverless endpoints in `functions/api/*` (powered by D1 SQLite and Web Crypto PBKDF2-SHA256) so visitors can optionally create an account and sync progress across devices while Rust code continues to execute safely via the Playground API:
+
+1. Create a D1 database:
+   ```bash
+   npx wrangler d1 create learnrust-db
+   ```
+2. Copy the returned `database_id` into `wrangler.toml`.
+3. Apply the schema to your remote D1 database:
+   ```bash
+   npx wrangler d1 execute learnrust-db --remote --file=schema.sql
+   ```
+4. In **Cloudflare Dashboard → Pages project → Settings → Bindings**, add a **D1 database** binding:
+   - **Variable name:** `DB`
+   - **D1 database:** `learnrust-db`
+5. Redeploy. `GET /api/health` will now return `{ "syncEnabled": true, "runtime": "cloudflare-pages" }` and the **Sign In / Create Account** form will appear automatically inside **☁ Sync**.
+
 ## Local / Offline Development
 
 ```bash
