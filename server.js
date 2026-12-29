@@ -9,6 +9,8 @@ const { execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
+const IS_LOCAL_HOST = HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1';
+const ALLOW_LOCAL_RUN = process.env.ALLOW_LOCAL_RUN === '1' || IS_LOCAL_HOST;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'users.json');
@@ -16,6 +18,28 @@ const MAX_BODY_BYTES = 128 * 1024;
 const COMPILE_TIMEOUT_MS = 12000;
 const RUN_TIMEOUT_MS = 5000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://play.rust-lang.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+};
+
+const authRateLimits = new Map();
+function isRateLimited(req, limit = 20, windowMs = 60_000) {
+  const ip = req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const list = (authRateLimits.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (list.length >= limit) {
+    authRateLimits.set(ip, list);
+    return true;
+  }
+  list.push(now);
+  authRateLimits.set(ip, list);
+  return false;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -46,6 +70,7 @@ function getRustcVersion() {
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
@@ -288,12 +313,19 @@ async function handleRun(req, res) {
 }
 
 function serveStatic(req, res, urlPath) {
-  let cleanPath = decodeURIComponent(urlPath.split('?')[0]);
+  let cleanPath;
+  try {
+    cleanPath = decodeURIComponent(urlPath.split('?')[0]);
+  } catch {
+    res.writeHead(400, SECURITY_HEADERS);
+    return res.end('Bad Request');
+  }
   if (cleanPath === '/') cleanPath = '/index.html';
 
-  const filePath = path.normalize(path.join(PUBLIC_DIR, cleanPath));
-  if (!filePath.startsWith(PUBLIC_DIR)) {
-    res.writeHead(403);
+  const filePath = path.resolve(PUBLIC_DIR, '.' + cleanPath);
+  const rel = path.relative(PUBLIC_DIR, filePath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    res.writeHead(403, SECURITY_HEADERS);
     return res.end('Forbidden');
   }
 
@@ -302,10 +334,16 @@ function serveStatic(req, res, urlPath) {
       const fallback = path.join(PUBLIC_DIR, 'index.html');
       fs.readFile(fallback, (fbErr, data) => {
         if (fbErr) {
-          res.writeHead(404);
+          res.writeHead(404, SECURITY_HEADERS);
           return res.end('Not found');
         }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          'Content-Length': data.length,
+        });
+        if (req.method === 'HEAD') return res.end();
         res.end(data);
       });
       return;
@@ -314,9 +352,12 @@ function serveStatic(req, res, urlPath) {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': contentType,
+      'Content-Length': stat.size,
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
     });
+    if (req.method === 'HEAD') return res.end();
     fs.createReadStream(filePath).pipe(res);
   });
 }
@@ -370,12 +411,23 @@ function getBearerToken(req) {
 function getAuthUser(req, store) {
   const token = getBearerToken(req);
   if (!token) return null;
-  const username = store.sessions[token];
+  const entry = store.sessions[token];
+  if (!entry) return null;
+  const username = typeof entry === 'string' ? entry : entry.username;
+  const createdAt = typeof entry === 'object' ? Number(entry.createdAt || 0) : 0;
+  if (createdAt && Date.now() - createdAt > SESSION_TTL_MS) {
+    delete store.sessions[token];
+    saveStore(store);
+    return null;
+  }
   if (!username || !store.users[username]) return null;
   return { token, username, user: store.users[username] };
 }
 
 async function handleRegister(req, res) {
+  if (isRateLimited(req, 10, 60_000)) {
+    return sendJson(res, 429, { ok: false, error: 'Too many requests. Please wait a minute.' });
+  }
   let body;
   try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
   const username = normalizeUsername(body.username);
@@ -398,7 +450,7 @@ async function handleRegister(req, res) {
     progress: (body.progress && typeof body.progress === 'object') ? body.progress : null,
     updatedAt: new Date().toISOString(),
   };
-  store.sessions[token] = username;
+  store.sessions[token] = { username, createdAt: Date.now() };
   saveStore(store);
   return sendJson(res, 201, {
     ok: true,
@@ -410,6 +462,9 @@ async function handleRegister(req, res) {
 }
 
 async function handleLogin(req, res) {
+  if (isRateLimited(req, 20, 60_000)) {
+    return sendJson(res, 429, { ok: false, error: 'Too many login attempts. Please wait a minute.' });
+  }
   let body;
   try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
   const username = normalizeUsername(body.username);
@@ -420,7 +475,7 @@ async function handleLogin(req, res) {
     return sendJson(res, 401, { ok: false, error: 'Invalid username or password.' });
   }
   const token = crypto.randomBytes(24).toString('hex');
-  store.sessions[token] = username;
+  store.sessions[token] = { username, createdAt: Date.now() };
   saveStore(store);
   return sendJson(res, 200, {
     ok: true,
@@ -474,9 +529,10 @@ async function handleSaveProgress(req, res) {
 
 const server = http.createServer(async (req, res) => {
   const url = req.url || '/';
+  const pathname = url.split('?')[0];
 
-  if (req.method === 'GET' && url === '/api/health') {
-    const rustcVersion = await getRustcVersion();
+  if (req.method === 'GET' && pathname === '/api/health') {
+    const rustcVersion = ALLOW_LOCAL_RUN ? await getRustcVersion() : null;
     return sendJson(res, 200, {
       ok: Boolean(rustcVersion),
       rustcVersion,
@@ -485,22 +541,25 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  if (req.method === 'POST' && url === '/api/run') {
+  if (req.method === 'POST' && pathname === '/api/run') {
+    if (!ALLOW_LOCAL_RUN) {
+      return sendJson(res, 403, { ok: false, error: 'Local code execution is disabled on non-localhost hosts.' });
+    }
     return handleRun(req, res);
   }
-  if (req.method === 'POST' && url === '/api/auth/register') {
+  if (req.method === 'POST' && pathname === '/api/auth/register') {
     return handleRegister(req, res);
   }
-  if (req.method === 'POST' && url === '/api/auth/login') {
+  if (req.method === 'POST' && pathname === '/api/auth/login') {
     return handleLogin(req, res);
   }
-  if (req.method === 'POST' && url === '/api/auth/logout') {
+  if (req.method === 'POST' && pathname === '/api/auth/logout') {
     return handleLogout(req, res);
   }
-  if (req.method === 'GET' && url === '/api/progress') {
+  if (req.method === 'GET' && pathname === '/api/progress') {
     return handleGetProgress(req, res);
   }
-  if (req.method === 'PUT' && url === '/api/progress') {
+  if (req.method === 'PUT' && pathname === '/api/progress') {
     return handleSaveProgress(req, res);
   }
 

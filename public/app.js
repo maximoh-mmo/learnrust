@@ -6,6 +6,15 @@
   const CHAPTERS = window.LEARN_RUST_CHAPTERS || [];
   const TESTS = window.LEARN_RUST_TESTS || [];
 
+  const LEGAL_OPERATOR = {
+    name: 'Max Heinze',
+    street: 'Drevesstrasse 25',
+    city: '14473 Potsdam',
+    country: 'Deutschland / Germany',
+    email: 'info@maxheinze.com',
+    phone: '',
+  };
+
   const ERROR_TIPS_GLOBAL = {
     E0382: 'Ownership error: this value was moved earlier. Try borrowing with `&` or cloning if needed.',
     E0384: 'Immutability error: variables are immutable by default in Rust. Add `mut` to reassign.',
@@ -23,6 +32,9 @@
   function defaultState() {
     return {
       theme: 'dark',
+      beginnerNotesOpen: false, // false = Concise (minimized by default), true = Guided (expanded)
+      sidebarCollapsed: false,
+      collapsedParts: {},
       lessonsRead: {},
       quizzes: {},       // chapterId -> { score, total, passed }
       exercises: {},     // chapterId -> { passed, lastCode }
@@ -83,44 +95,76 @@
     }
   }
 
+  function safeTheme(val) {
+    return val === 'light' ? 'light' : 'dark';
+  }
+
+  function safeCodeStr(val) {
+    return typeof val === 'string' ? val.slice(0, 65536) : '';
+  }
+
+  function safeScoreEntry(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const score = Number.isFinite(Number(entry.score)) ? Math.max(0, Math.floor(Number(entry.score))) : 0;
+    const total = Number.isFinite(Number(entry.total)) ? Math.max(0, Math.floor(Number(entry.total))) : 0;
+    return { score, total, passed: Boolean(entry.passed) };
+  }
+
+  function safeExerciseEntry(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    return { passed: Boolean(entry.passed), lastCode: safeCodeStr(entry.lastCode) };
+  }
+
   function mergeProgress(local, remote) {
     if (!remote || typeof remote !== 'object') return local;
     const merged = defaultState();
-    merged.theme = local.theme || remote.theme || 'dark';
-    merged.scratchpadCode = local.scratchpadCode || remote.scratchpadCode || merged.scratchpadCode;
+    merged.theme = safeTheme(local.theme || remote.theme);
+    merged.beginnerNotesOpen = Boolean(local.beginnerNotesOpen ?? remote.beginnerNotesOpen ?? false);
+    merged.sidebarCollapsed = Boolean(local.sidebarCollapsed ?? false);
+    merged.collapsedParts = (local.collapsedParts && typeof local.collapsedParts === 'object') ? { ...local.collapsedParts } : {};
+    merged.scratchpadCode = safeCodeStr(local.scratchpadCode || remote.scratchpadCode) || merged.scratchpadCode;
 
-    merged.lessonsRead = { ...(remote.lessonsRead || {}), ...(local.lessonsRead || {}) };
+    const lessonKeys = new Set([
+      ...Object.keys(remote.lessonsRead || {}),
+      ...Object.keys(local.lessonsRead || {}),
+    ]);
+    for (const k of lessonKeys) {
+      if (local.lessonsRead?.[k] || remote.lessonsRead?.[k]) merged.lessonsRead[k] = true;
+    }
 
     const quizKeys = new Set([...Object.keys(remote.quizzes || {}), ...Object.keys(local.quizzes || {})]);
     for (const k of quizKeys) {
-      const a = local.quizzes?.[k];
-      const b = remote.quizzes?.[k];
+      const a = safeScoreEntry(local.quizzes?.[k]);
+      const b = safeScoreEntry(remote.quizzes?.[k]);
+      if (!a && !b) continue;
       if (!a) merged.quizzes[k] = b;
       else if (!b) merged.quizzes[k] = a;
       else merged.quizzes[k] = {
-        score: Math.max(a.score || 0, b.score || 0),
-        total: Math.max(a.total || 0, b.total || 0),
+        score: Math.max(a.score, b.score),
+        total: Math.max(a.total, b.total),
         passed: Boolean(a.passed || b.passed),
       };
     }
 
     const testKeys = new Set([...Object.keys(remote.tests || {}), ...Object.keys(local.tests || {})]);
     for (const k of testKeys) {
-      const a = local.tests?.[k];
-      const b = remote.tests?.[k];
+      const a = safeScoreEntry(local.tests?.[k]);
+      const b = safeScoreEntry(remote.tests?.[k]);
+      if (!a && !b) continue;
       if (!a) merged.tests[k] = b;
       else if (!b) merged.tests[k] = a;
       else merged.tests[k] = {
-        score: Math.max(a.score || 0, b.score || 0),
-        total: Math.max(a.total || 0, b.total || 0),
+        score: Math.max(a.score, b.score),
+        total: Math.max(a.total, b.total),
         passed: Boolean(a.passed || b.passed),
       };
     }
 
     const exKeys = new Set([...Object.keys(remote.exercises || {}), ...Object.keys(local.exercises || {})]);
     for (const k of exKeys) {
-      const a = local.exercises?.[k];
-      const b = remote.exercises?.[k];
+      const a = safeExerciseEntry(local.exercises?.[k]);
+      const b = safeExerciseEntry(remote.exercises?.[k]);
+      if (!a && !b) continue;
       if (!a) merged.exercises[k] = b;
       else if (!b) merged.exercises[k] = a;
       else merged.exercises[k] = {
@@ -131,8 +175,9 @@
 
     const exByIdKeys = new Set([...Object.keys(remote.exercisesById || {}), ...Object.keys(local.exercisesById || {})]);
     for (const k of exByIdKeys) {
-      const a = local.exercisesById?.[k];
-      const b = remote.exercisesById?.[k];
+      const a = safeExerciseEntry(local.exercisesById?.[k]);
+      const b = safeExerciseEntry(remote.exercisesById?.[k]);
+      if (!a && !b) continue;
       if (!a) merged.exercisesById[k] = b;
       else if (!b) merged.exercisesById[k] = a;
       else merged.exercisesById[k] = {
@@ -293,52 +338,140 @@
     if (title) badge.title = title;
   }
 
+  function readyStatusMessage() {
+    return runnerBackend === 'playground'
+      ? 'Ready — click Compile & Run to run via Rust Playground API.'
+      : 'Ready — click Compile & Run to invoke local rustc.';
+  }
+
+  function refreshIdleOutputStatus() {
+    const el = document.getElementById('outputStatus');
+    if (el && el.dataset.readyIdle === '1') {
+      el.textContent = readyStatusMessage();
+    }
+  }
+
   async function checkHealth() {
+    let serverSync = false;
     try {
       const res = await fetch('/api/health');
       if (!res.ok) throw new Error('health check failed');
       const data = await res.json();
+      serverSync = Boolean(data.syncEnabled);
       if (data.ok && data.rustcVersion) {
         runnerBackend = 'local';
-        syncEnabled = Boolean(data.syncEnabled);
+        syncEnabled = serverSync;
         const short = data.rustcVersion.split('(')[0].trim();
         setCompilerBadge('ok', short, 'Using local rustc runner server');
+        refreshIdleOutputStatus();
         if (syncEnabled && session?.token) pullAndMergeProgress();
         return;
       }
     } catch {
       // No local server or rustc unavailable — fall back to Rust Playground API
     }
-    syncEnabled = false;
+    syncEnabled = serverSync;
     runnerBackend = 'playground';
     setCompilerBadge('ok', 'Playground API', 'Local rustc unavailable — using play.rust-lang.org API');
+    refreshIdleOutputStatus();
+    if (syncEnabled && session?.token) pullAndMergeProgress();
   }
 
+  function splitPlaygroundStderr(rawStderr) {
+    const text = (rawStderr || '').replace(/\r\n/g, '\n');
+    const lines = text.split('\n');
+    const runningIdx = lines.findIndex((line) =>
+      /^\s*Running\s+(?:`[^`]+`|unittests\b|tests\/|.*\([^)]+\))/.test(line)
+    );
+    if (runningIdx === -1) {
+      const cleanedCompile = lines
+        .filter((line) => !/^\s*Compiling\s+playground\b/.test(line))
+        .join('\n')
+        .trim();
+      return {
+        reachedRun: false,
+        compileOutput: cleanedCompile || text.trim(),
+        runtimeStderr: '',
+      };
+    }
+
+    const compileLines = lines.slice(0, runningIdx).filter(
+      (line) => !/^\s*(Compiling|Finished)\s+/.test(line)
+    );
+    const runtimeLines = lines.slice(runningIdx + 1).filter(
+      (line) => !/^error:\s+test failed,\s+to rerun pass\b/.test(line.trim())
+    );
+
+    return {
+      reachedRun: true,
+      compileOutput: compileLines.join('\n').trim(),
+      runtimeStderr: runtimeLines.join('\n').trim(),
+    };
+  }
+
+  function parsePlaygroundExitCode(exitDetail, success) {
+    if (success) return 0;
+    const m = String(exitDetail || '').match(/Exited with status (\d+)/i);
+    return m ? Number(m[1]) : 1;
+  }
+
+  let lastPlaygroundRunAt = 0;
+
   async function runViaPlayground({ code, mode, expectedOutput }) {
+    if (!code || !code.trim()) {
+      return { ok: false, error: 'Code cannot be empty.' };
+    }
+    const now = Date.now();
+    if (now - lastPlaygroundRunAt < 900) {
+      return { ok: false, error: 'Please wait a moment before running again.' };
+    }
+    lastPlaygroundRunAt = now;
+
     const start = Date.now();
-    const res = await fetch('https://play.rust-lang.org/execute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        channel: 'stable',
-        mode: 'debug',
-        edition: '2021',
-        crateType: 'bin',
-        tests: mode === 'test',
-        code,
-        backtrace: false,
-      }),
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    let res;
+    try {
+      res = await fetch('https://play.rust-lang.org/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          channel: 'stable',
+          mode: 'debug',
+          edition: '2021',
+          crateType: 'bin',
+          tests: mode === 'test',
+          code,
+          backtrace: false,
+        }),
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err && err.name === 'AbortError') {
+        return { ok: false, error: 'Rust Playground API timed out after 20s. Please try again.' };
+      }
+      return { ok: false, error: `Could not reach play.rust-lang.org: ${err.message || err}` };
+    }
+    clearTimeout(timeoutId);
+
+    if (res.status === 429) {
+      return { ok: false, error: 'Rust Playground API is temporarily rate-limiting requests (HTTP 429). Wait a few seconds and try again.' };
+    }
     if (!res.ok) {
-      return { ok: false, error: `Playground API returned HTTP ${res.status}` };
+      return { ok: false, error: `Rust Playground API returned HTTP ${res.status}. Please try again shortly.` };
     }
     const raw = await res.json();
     const elapsedMs = Date.now() - start;
     const stdout = raw.stdout || '';
     const stderr = raw.stderr || '';
-    const isCompileError = !raw.success && (
-      /^\s*error(\[E\d{4}\])?:/m.test(stderr) ||
-      stderr.includes('error: aborting due to')
+    const split = splitPlaygroundStderr(stderr);
+    const timedOut = /timed out|timeout|SIGKILL|Killed/i.test(raw.exitDetail || '');
+    const isCompileError = !raw.success && !split.reachedRun && (
+      /^\s*error(\[E\d{4}\])?:/m.test(split.compileOutput) ||
+      split.compileOutput.includes('error: aborting due to') ||
+      split.compileOutput.includes('error: could not compile') ||
+      (!stdout.trim() && !timedOut)
     );
 
     if (isCompileError) {
@@ -348,17 +481,19 @@
         compiled: false,
         success: false,
         mode,
-        compileStderr: stderr,
-        errorCodes: parseErrorCodes(stderr),
+        compileStderr: split.compileOutput || stderr,
+        errorCodes: parseErrorCodes(split.compileOutput || stderr),
         stdout: '',
         stderr: '',
-        exitCode: 101,
+        exitCode: parsePlaygroundExitCode(raw.exitDetail, false),
         compileMs: elapsedMs,
         runMs: 0,
       };
     }
 
-    const testSummary = mode === 'test' ? parseTestSummary(stdout + '\n' + stderr) : null;
+    const testSummary = mode === 'test'
+      ? parseTestSummary(stdout + '\n' + split.runtimeStderr)
+      : null;
     let passed = Boolean(raw.success);
     let outputCheckPassed = true;
     if (passed && mode === 'run' && expectedOutput) {
@@ -372,14 +507,14 @@
       compiled: true,
       success: passed,
       outputCheckPassed,
-      timedOut: false,
+      timedOut,
       mode,
-      compileWarnings: stderr.includes('warning:') ? stderr.trim() : '',
+      compileWarnings: split.compileOutput,
       compileStderr: '',
       errorCodes: [],
       stdout,
-      stderr: stderr.includes('warning:') ? '' : stderr,
-      exitCode: raw.success ? 0 : 1,
+      stderr: split.runtimeStderr,
+      exitCode: parsePlaygroundExitCode(raw.exitDetail, raw.success),
       compileMs: elapsedMs,
       runMs: 0,
       testSummary,
@@ -414,6 +549,19 @@
     return runViaPlayground({ code, mode, expectedOutput });
   }
 
+  function applySidebarState() {
+    const sidebar = document.getElementById('sidebar');
+    const btn = document.getElementById('sidebarCollapseBtn');
+    const collapsed = Boolean(state.sidebarCollapsed);
+    if (sidebar) sidebar.classList.toggle('collapsed', collapsed);
+    if (btn) {
+      btn.textContent = collapsed ? '»' : '«';
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.setAttribute('aria-label', collapsed ? 'Expand curriculum sidebar' : 'Collapse curriculum sidebar');
+      btn.title = collapsed ? 'Expand curriculum sidebar' : 'Collapse curriculum sidebar';
+    }
+  }
+
   function closeMobileSidebar() {
     document.getElementById('sidebar').classList.remove('open');
     document.getElementById('sidebarBackdrop').classList.remove('open');
@@ -441,7 +589,13 @@
       });
       if (!filtered.length) continue;
 
-      html += `<div class="nav-part-label">Part ${partNum} · ${esc(group.title)}</div>`;
+      const isPartCollapsed = !q && Boolean(state.collapsedParts?.[partNum]);
+      html += `
+        <button class="nav-part-toggle ${isPartCollapsed ? 'collapsed' : ''}" type="button" data-toggle-part="${partNum}" aria-expanded="${!isPartCollapsed}">
+          <span>Part ${partNum} · ${esc(group.title)}</span>
+          <span class="nav-part-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="nav-part-items" ${isPartCollapsed ? 'hidden' : ''}>`;
       for (const ch of filtered) {
         const active = currentView.type === 'chapter' && currentView.id === ch.id ? 'active' : '';
         const lDone = state.lessonsRead[ch.id] ? 'done' : '';
@@ -473,12 +627,23 @@
             </button>`;
         }
       }
+      html += '</div>';
     }
 
     if (!html) {
       html = '<div style="padding:16px;color:var(--text-muted);font-size:0.86rem;">No matching chapters.</div>';
     }
     nav.innerHTML = html;
+
+    nav.querySelectorAll('[data-toggle-part]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const partNum = btn.dataset.togglePart;
+        state.collapsedParts = state.collapsedParts || {};
+        state.collapsedParts[partNum] = !state.collapsedParts[partNum];
+        saveStateLocalOnly();
+        renderSidebar();
+      });
+    });
 
     nav.querySelectorAll('[data-go-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -492,6 +657,80 @@
         closeMobileSidebar();
       });
     });
+
+    renderSidebarRail();
+  }
+
+  function renderSidebarRail() {
+    const rail = document.getElementById('sidebarRail');
+    if (!rail) return;
+
+    const nodes = [];
+    for (const ch of CHAPTERS) {
+      const doneSteps = (state.lessonsRead[ch.id] ? 1 : 0)
+        + (state.quizzes[ch.id]?.passed ? 1 : 0)
+        + (getChapterLabStatus(ch).complete ? 1 : 0);
+      const status = doneSteps === 3 ? 'done' : (doneSteps > 0 ? 'partial' : '');
+      const active = currentView.type === 'chapter' && currentView.id === ch.id;
+      nodes.push({
+        kind: 'chapter',
+        id: ch.id,
+        label: String(ch.id).padStart(2, '0'),
+        status,
+        active,
+        title: `Ch. ${String(ch.id).padStart(2, '0')} · ${ch.title} (${doneSteps}/3 complete)`,
+      });
+
+      const testAfter = TESTS.find((t) => t.afterChapter === ch.id);
+      if (testAfter) {
+        const passed = Boolean(state.tests[testAfter.id]?.passed);
+        const tActive = currentView.type === 'test' && currentView.id === testAfter.id;
+        nodes.push({
+          kind: 'test',
+          id: testAfter.id,
+          label: '★',
+          status: passed ? 'done' : '',
+          active: tActive,
+          title: `${testAfter.title} (${passed ? 'Passed' : 'Not passed yet'})`,
+        });
+      }
+    }
+
+    rail.innerHTML = nodes.map((node, idx) => {
+      const cls = [
+        'rail-node',
+        node.kind === 'test' ? 'rail-test' : '',
+        node.status,
+        node.active ? 'active' : '',
+      ].filter(Boolean).join(' ');
+      const dataAttr = node.kind === 'chapter'
+        ? `data-rail-ch="${node.id}"`
+        : `data-rail-test="${node.id}"`;
+      const connector = idx < nodes.length - 1
+        ? `<span class="rail-connector ${node.status}" aria-hidden="true"></span>`
+        : '';
+      return `
+        <div class="rail-step">
+          <button type="button" class="${cls}" ${dataAttr} title="${esc(node.title)}" aria-label="${esc(node.title)}">${node.label}</button>
+          ${connector}
+        </div>`;
+    }).join('');
+
+    rail.querySelectorAll('[data-rail-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigate({ type: 'chapter', id: Number(btn.dataset.railCh), tab: 'lesson' });
+      });
+    });
+    rail.querySelectorAll('[data-rail-test]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigate({ type: 'test', id: btn.dataset.railTest });
+      });
+    });
+
+    const railRef = document.getElementById('railReferenceBtn');
+    const railSp = document.getElementById('railScratchpadBtn');
+    if (railRef) railRef.classList.toggle('active', currentView.type === 'reference');
+    if (railSp) railSp.classList.toggle('active', currentView.type === 'scratchpad');
   }
 
   function navigate(view) {
@@ -501,6 +740,8 @@
     else if (view.type === 'test') location.hash = `#/test/${view.id}`;
     else if (view.type === 'scratchpad') location.hash = '#/scratchpad';
     else if (view.type === 'reference') location.hash = '#/reference';
+    else if (view.type === 'impressum') location.hash = '#/impressum';
+    else if (view.type === 'privacy') location.hash = '#/privacy';
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -523,6 +764,12 @@
     }
     if (hash === '#/reference') {
       return { type: 'reference' };
+    }
+    if (hash === '#/impressum') {
+      return { type: 'impressum' };
+    }
+    if (hash === '#/privacy' || hash === '#/datenschutz') {
+      return { type: 'privacy' };
     }
     return { type: 'home' };
   }
@@ -549,7 +796,7 @@
     main.innerHTML = `
       <section class="hero">
         <h1>Learn Rust, the hands-on way.</h1>
-        <p>Follow the 20-chapter arc of <em>The Rust Programming Language</em> plus a bonus <strong>Async Rust</strong> chapter, reinforce every topic with quizzes, solve <strong>${totalTasks} Rustlings-style tasks</strong> powered by your local <code>rustc</code> compiler, and pass 5 milestone knowledge tests.</p>
+        <p>Follow the 20-chapter arc of <em>The Rust Programming Language</em> plus a bonus <strong>Async Rust</strong> chapter, reinforce every topic with quizzes, solve <strong>${totalTasks} Rustlings-style tasks</strong> with real <code>rustc</code> diagnostics right in your browser, and pass 5 milestone knowledge tests.</p>
         <div class="hero-actions">
           <button class="btn btn-primary" id="resumeBtn">
             ${lessonsCount === 0 ? 'Start Chapter 1' : `Continue: Ch. ${nextCh.id} · ${esc(nextCh.title)}`} →
@@ -701,15 +948,47 @@
 
   function renderLessonTab(container, ch) {
     const isRead = Boolean(state.lessonsRead[ch.id]);
-    container.innerHTML = ch.sections.map((s) => `
-      <article class="lesson-section">
-        <h2>${esc(s.heading)}</h2>
-        <p>${s.body}</p>
+    const isGuided = Boolean(state.beginnerNotesOpen);
+    const hasBeginnerWalkthroughs = ch.sections.some((s) => Boolean(s.beginner));
+
+    const outlineHtml = ch.sections.length > 1 ? `
+      <div class="lesson-controls">
+        <div class="lesson-outline" aria-label="Lesson sections">
+          <span class="outline-label">In this lesson:</span>
+          ${ch.sections.map((s, idx) => `
+            <button class="outline-chip" type="button" data-jump-sec="${idx}">
+              <span class="outline-num">${idx + 1}</span> ${esc(s.heading)}
+            </button>
+          `).join('')}
+        </div>
+        ${hasBeginnerWalkthroughs ? `
+          <div class="reading-mode-wrap" title="Collapse or expand all Beginner walkthrough sections">
+            <span class="reading-mode-label">Walkthroughs:</span>
+            <div class="reading-mode-toggle" role="group" aria-label="Beginner walkthroughs">
+              <button type="button" class="mode-btn ${!isGuided ? 'active' : ''}" data-reading-mode="concise">Concise</button>
+              <button type="button" class="mode-btn ${isGuided ? 'active' : ''}" data-reading-mode="guided">Guided</button>
+            </div>
+          </div>` : ''}
+      </div>` : '';
+
+    container.innerHTML = outlineHtml + ch.sections.map((s, idx) => `
+      <article class="lesson-section" id="lesson-sec-${idx}">
+        <h2><span class="section-num">${String(idx + 1).padStart(2, '0')}</span> ${esc(s.heading)}</h2>
+        <p class="section-lead">${s.body}</p>
+        ${s.points && s.points.length ? `
+          <ul class="lesson-points">
+            ${s.points.map((pt) => `<li>${pt}</li>`).join('')}
+          </ul>` : ''}
         ${s.code ? `
           <div class="code-block">
             <button class="copy-btn" data-copy>Copy</button>
             <pre><code>${esc(s.code)}</code></pre>
           </div>` : ''}
+        ${s.beginner ? `
+          <details class="beginner-box" ${isGuided ? 'open' : ''}>
+            <summary><span class="beginner-badge">Beginner walkthrough</span> ${esc(s.beginner.title || 'Step-by-step explanation')}</summary>
+            <div class="beginner-body">${s.beginner.body}</div>
+          </details>` : ''}
         ${s.callout ? `<div class="callout ${s.callout.type || ''}">${s.callout.text}</div>` : ''}
       </article>
     `).join('') + `
@@ -720,6 +999,27 @@
         <button class="btn btn-primary" id="goQuizBtn">Take Chapter Quiz →</button>
       </div>
     `;
+
+    container.querySelectorAll('[data-jump-sec]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(`lesson-sec-${btn.dataset.jumpSec}`);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
+    container.querySelectorAll('[data-reading-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const open = btn.dataset.readingMode === 'guided';
+        state.beginnerNotesOpen = open;
+        saveState();
+        container.querySelectorAll('[data-reading-mode]').forEach((b) => {
+          b.classList.toggle('active', (b.dataset.readingMode === 'guided') === open);
+        });
+        container.querySelectorAll('.beginner-box').forEach((d) => {
+          d.open = open;
+        });
+      });
+    });
 
     container.querySelectorAll('[data-copy]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -947,7 +1247,7 @@
               <span>Compiler Output</span>
               <span id="runTiming">—</span>
             </div>
-            <div class="output-status idle" id="outputStatus">Ready — click Compile & Run to invoke local rustc.</div>
+            <div class="output-status idle" id="outputStatus" data-ready-idle="1">${esc(readyStatusMessage())}</div>
             <div class="output-body" id="outputBody">Output and compiler diagnostics will appear here.</div>
             <div id="coachContainer"></div>
           </div>
@@ -1032,6 +1332,7 @@
 
       runBtn.addEventListener('click', async () => {
         runBtn.disabled = true;
+        delete statusEl.dataset.readyIdle;
         statusEl.className = 'output-status idle';
         statusEl.textContent = runnerBackend === 'playground'
           ? 'Compiling via Rust Playground API…'
@@ -1114,7 +1415,9 @@
           }
         } catch (err) {
           statusEl.className = 'output-status fail';
-          statusEl.textContent = 'Could not reach local runner server';
+          statusEl.textContent = runnerBackend === 'playground'
+            ? 'Could not reach Rust Playground API'
+            : 'Could not reach local runner server';
           bodyEl.textContent = String(err);
         } finally {
           runBtn.disabled = false;
@@ -1272,7 +1575,7 @@
       <div class="chapter-header">
         <div class="chapter-kicker">Open Sandbox</div>
         <h1>⚡ Rust Scratchpad</h1>
-        <p class="chapter-subtitle">Experiment freely with your local <code>rustc</code> compiler. Code is saved automatically in your browser.</p>
+        <p class="chapter-subtitle">Experiment freely with real Rust compilation (local <code>rustc</code> or <code>play.rust-lang.org</code>). Code is saved automatically in your browser.</p>
       </div>
       <div class="ide-grid">
         <div class="editor-pane">
@@ -1315,7 +1618,12 @@
       }
     });
 
+    const spRunBtn = document.getElementById('spRunBtn');
+    const spTestBtn = document.getElementById('spTestBtn');
+
     async function runScratch(mode) {
+      spRunBtn.disabled = true;
+      spTestBtn.disabled = true;
       st.className = 'output-status idle';
       st.textContent = runnerBackend === 'playground'
         ? (mode === 'test' ? 'Running tests via Playground API…' : 'Compiling via Playground API…')
@@ -1326,24 +1634,38 @@
         tim.textContent = data.backend === 'playground'
           ? `playground · ${data.compileMs || 0}ms`
           : `compile ${data.compileMs || 0}ms · run ${data.runMs || 0}ms`;
-        if (!data.compiled) {
+        if (!data.ok) {
+          st.className = 'output-status fail';
+          st.textContent = 'Runner Error';
+          out.textContent = data.error || 'Unknown runner error.';
+        } else if (!data.compiled) {
           st.className = 'output-status fail';
           st.textContent = 'Compilation Failed';
           out.textContent = data.compileStderr || data.error || '';
         } else {
           st.className = data.success ? 'output-status pass' : 'output-status fail';
-          st.textContent = data.success ? '✓ Success' : `Exited (${data.exitCode})`;
-          out.textContent = (data.compileWarnings ? `--- warnings ---\n${data.compileWarnings}\n\n` : '') + (data.stdout || '') + (data.stderr ? `\n--- stderr ---\n${data.stderr}` : '');
+          if (mode === 'test') {
+            st.textContent = data.success
+              ? `✓ All Tests Passed (${data.testSummary?.passed || 0} passed)`
+              : `Tests Failed (${data.testSummary?.passed || 0} passed, ${data.testSummary?.failed || 0} failed)`;
+          } else {
+            st.textContent = data.success ? '✓ Success' : `Exited (${data.exitCode})`;
+          }
+          const combined = (data.compileWarnings ? `--- warnings ---\n${data.compileWarnings}\n\n` : '') + (data.stdout || '') + (data.stderr ? `\n--- stderr ---\n${data.stderr}` : '');
+          out.textContent = combined.trim() || '(no output)';
         }
       } catch (err) {
         st.className = 'output-status fail';
         st.textContent = 'Runner unavailable';
         out.textContent = String(err);
+      } finally {
+        spRunBtn.disabled = false;
+        spTestBtn.disabled = false;
       }
     }
 
-    document.getElementById('spRunBtn').addEventListener('click', () => runScratch('run'));
-    document.getElementById('spTestBtn').addEventListener('click', () => runScratch('test'));
+    spRunBtn.addEventListener('click', () => runScratch('run'));
+    spTestBtn.addEventListener('click', () => runScratch('test'));
   }
 
   function renderReference(main) {
@@ -1421,6 +1743,133 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     `;
   }
 
+  function renderImpressum(main) {
+    const op = LEGAL_OPERATOR;
+    const isPlaceholder = op.name.includes('[') || op.email.includes('[');
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Rechtliche Angaben · Legal Notice</div>
+        <h1>Impressum</h1>
+        <p class="chapter-subtitle">Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz) und § 18 Abs. 2 MStV.</p>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-legal-nav="impressum">Impressum (Legal Notice)</button>
+        <button class="tab-btn" data-legal-nav="privacy">Datenschutz / Privacy Policy</button>
+      </div>
+
+      ${isPlaceholder ? `<div class="callout important" style="margin-bottom:16px;"><strong>Before publishing:</strong> Replace the placeholder fields in <code>LEGAL_OPERATOR</code> at the top of <code>public/app.js</code> with your real name, street address (<em>ladungsfähige Anschrift</em>), and email address.</div>` : ''}
+
+      <article class="lesson-section">
+        <h2>Angaben gemäß § 5 DDG</h2>
+        <address class="legal-address">
+          <strong>${esc(op.name)}</strong><br />
+          ${esc(op.street)}<br />
+          ${esc(op.city)}<br />
+          ${esc(op.country)}
+        </address>
+        <p><strong>Kontakt / Contact:</strong><br />
+          E-Mail: <a href="mailto:${esc(op.email)}">${esc(op.email)}</a>${op.phone ? `<br />Telefon: ${esc(op.phone)}` : ''}
+        </p>
+      </article>
+
+      <article class="lesson-section">
+        <h2>Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h2>
+        <p>${esc(op.name)}, Anschrift wie oben angegeben.</p>
+      </article>
+
+      <article class="lesson-section">
+        <h2>Hinweise zu Inhalten, Links &amp; Markenrecht</h2>
+        <ul class="lesson-points">
+          <li><strong>Unabhängiges Lernprojekt:</strong> LearnRust ist ein unabhängiges, nicht-kommerzielles Bildungsprojekt unter der MIT-Lizenz und steht in keiner offiziellen Verbindung zur Rust Foundation oder dem Rust Project. „Rust“ und „Cargo“ sind Marken der Rust Foundation.</li>
+          <li><strong>Haftung für Inhalte:</strong> Die Lerninhalte und Codebeispiele wurden mit größter Sorgfalt erstellt; für Richtigkeit, Vollständigkeit und Aktualität wird jedoch keine Gewähr übernommen.</li>
+          <li><strong>Externe Dienste &amp; Links:</strong> Für Inhalte externer Websites (wie <code>play.rust-lang.org</code> oder <code>doc.rust-lang.org</code>) sind ausschließlich deren jeweilige Betreiber verantwortlich.</li>
+        </ul>
+      </article>
+    `;
+    main.querySelectorAll('[data-legal-nav]').forEach((b) => {
+      b.addEventListener('click', () => navigate({ type: b.dataset.legalNav }));
+    });
+  }
+
+  function renderPrivacy(main) {
+    const op = LEGAL_OPERATOR;
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">DSGVO / GDPR (Art. 13) &amp; TDDDG § 25</div>
+        <h1>Datenschutzerklärung / Privacy Policy</h1>
+        <p class="chapter-subtitle">Transparent overview of what data is (and is not) processed when using LearnRust.</p>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn" data-legal-nav="impressum">Impressum (Legal Notice)</button>
+        <button class="tab-btn active" data-legal-nav="privacy">Datenschutz / Privacy Policy</button>
+      </div>
+
+      <article class="lesson-section">
+        <h2>1. Verantwortlicher / Controller</h2>
+        <p>Verantwortlich im Sinne der DSGVO (Art. 4 Nr. 7) ist / Data controller under the GDPR:</p>
+        <address class="legal-address">
+          <strong>${esc(op.name)}</strong><br />
+          ${esc(op.street)}, ${esc(op.city)}, ${esc(op.country)}<br />
+          E-Mail: <a href="mailto:${esc(op.email)}">${esc(op.email)}</a>
+        </address>
+      </article>
+
+      <article class="lesson-section">
+        <h2>2. Keine Cookies, kein Tracking / No Cookies or Tracking</h2>
+        <p>Diese Website verwendet <strong>keine Tracking-Cookies, keine Werbenetzwerke und keine Drittanbieter-Analyse-Tools</strong> (kein Google Analytics, kein Meta Pixel usw.). Es werden keine externen Webfonts geladen.</p>
+        <p>This website uses <strong>no tracking cookies, no advertising networks, and no third-party analytics</strong>. No external web fonts are loaded.</p>
+      </article>
+
+      <article class="lesson-section">
+        <h2>3. Hosting über Cloudflare Pages</h2>
+        <p>Diese statische Website wird über <strong>Cloudflare Pages</strong> (Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA / Cloudflare Germany GmbH, Rosental 7, 80331 München) bereitgestellt.</p>
+        <ul class="lesson-points">
+          <li><strong>Verarbeitete Daten:</strong> Beim Aufruf der Website verarbeitet Cloudflare technisch erforderliche Zugriffsdaten (z. B. IP-Adresse, Zeitstempel, abgerufene URL, HTTP-Statuscode, Browser-/User-Agent-Informationen) zur sicheren Auslieferung und Abwehr von Angriffen (DDoS-Schutz).</li>
+          <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer sicheren, stabilen und schnellen Bereitstellung der Website).</li>
+          <li><strong>Drittlandtransfer:</strong> Cloudflare ist unter dem EU-U.S. Data Privacy Framework (DPF) zertifiziert und verwendet EU-Standardvertragsklauseln (SCC).</li>
+        </ul>
+      </article>
+
+      <article class="lesson-section">
+        <h2>4. Lokaler Browserspeicher (localStorage · § 25 Abs. 2 Nr. 2 TDDDG)</h2>
+        <p>Ihr Lernfortschritt (gelesene Kapitel, Quiz-Ergebnisse, gelöste Übungen, Scratchpad-Code, Hell-/Dunkel-Theme und Sidebar-Zustand) wird ausschließlich <strong>lokal in Ihrem Browser</strong> via <code>localStorage</code> gespeichert und niemals an uns übertragen.</p>
+        <ul class="lesson-points">
+          <li><strong>Zweck &amp; Rechtsgrundlage:</strong> Unbedingt erforderlich für die von Ihnen genutzte Lernfunktion (§ 25 Abs. 2 Nr. 2 TDDDG).</li>
+          <li><strong>Löschung:</strong> Sie können diese Daten jederzeit über <strong>„Reset progress“</strong> in der Sidebar oder über die Browser-Einstellungen löschen.</li>
+        </ul>
+      </article>
+
+      <article class="lesson-section">
+        <h2>5. Code-Ausführung über die Rust Playground API (play.rust-lang.org)</h2>
+        <p>Wenn Sie im <strong>Coding Lab</strong> oder im <strong>Rust Scratchpad</strong> aktiv auf <em>„Compile &amp; Run“</em> bzw. <em>„Compile &amp; Run Tests“</em> klicken, sendet Ihr Browser den eingegebenen Rust-Quellcode per HTTPS direkt an die öffentliche <strong>Rust Playground API</strong> (<code>https://play.rust-lang.org/execute</code>), betrieben durch das Rust Project / Integer 32 LLC (USA), um den Code zu kompilieren und auszuführen.</p>
+        <ul class="lesson-points">
+          <li><strong>Auslöser:</strong> Es erfolgt <strong>keine</strong> Übertragung beim bloßen Lesen von Lektionen oder Beantworten von Quizzen — erst wenn Sie aktiv eine Code-Ausführung starten.</li>
+          <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. b / lit. f DSGVO (Erfüllung der von Ihnen angeforderten Code-Ausführung).</li>
+          <li><strong>Hinweis:</strong> Bitte geben Sie <strong>keine personenbezogenen oder vertraulichen Daten</strong> in den Code-Editor ein.</li>
+        </ul>
+      </article>
+
+      <article class="lesson-section">
+        <h2>6. Kontaktaufnahme per E-Mail</h2>
+        <p>Wenn Sie uns per E-Mail kontaktieren, verarbeiten wir Ihre Angaben ausschließlich zur Bearbeitung Ihrer Anfrage (Art. 6 Abs. 1 lit. b bzw. lit. f DSGVO) und löschen sie, sobald die Anfrage erledigt ist und keine gesetzlichen Aufbewahrungspflichten bestehen.</p>
+      </article>
+
+      <article class="lesson-section">
+        <h2>7. Ihre Rechte nach der DSGVO / Your GDPR Rights</h2>
+        <p>Sie haben gegenüber dem Verantwortlichen folgende Rechte hinsichtlich Ihrer personenbezogenen Daten:</p>
+        <ul class="lesson-points">
+          <li><strong>Auskunft</strong> (Art. 15 DSGVO), <strong>Berichtigung</strong> (Art. 16 DSGVO), <strong>Löschung</strong> (Art. 17 DSGVO), <strong>Einschränkung der Verarbeitung</strong> (Art. 18 DSGVO), <strong>Datenübertragbarkeit</strong> (Art. 20 DSGVO) und <strong>Widerspruch</strong> (Art. 21 DSGVO).</li>
+          <li><strong>Beschwerderecht:</strong> Sie haben zudem das Recht, sich bei einer Datenschutz-Aufsichtsbehörde über die Verarbeitung Ihrer personenbezogenen Daten zu beschweren (Art. 77 DSGVO).</li>
+        </ul>
+      </article>
+    `;
+    main.querySelectorAll('[data-legal-nav]').forEach((b) => {
+      b.addEventListener('click', () => navigate({ type: b.dataset.legalNav }));
+    });
+  }
+
   function render() {
     renderSidebar();
     const main = document.getElementById('mainContent');
@@ -1437,6 +1886,10 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
       renderScratchpad(main);
     } else if (currentView.type === 'reference') {
       renderReference(main);
+    } else if (currentView.type === 'impressum') {
+      renderImpressum(main);
+    } else if (currentView.type === 'privacy') {
+      renderPrivacy(main);
     }
   }
 
@@ -1599,6 +2052,12 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
   document.getElementById('syncModal').addEventListener('click', (e) => {
     if (e.target.id === 'syncModal') closeSyncModal();
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = document.getElementById('syncModal');
+      if (modal && !modal.hidden) closeSyncModal();
+    }
+  });
   document.getElementById('themeToggle').addEventListener('click', () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     applyTheme();
@@ -1621,11 +2080,21 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     navigate({ type: 'scratchpad' });
     closeMobileSidebar();
   });
+  document.getElementById('railReferenceBtn').addEventListener('click', () => {
+    navigate({ type: 'reference' });
+  });
+  document.getElementById('railScratchpadBtn').addEventListener('click', () => {
+    navigate({ type: 'scratchpad' });
+  });
   document.getElementById('resetProgressBtn').addEventListener('click', () => {
     if (confirm('Reset all lesson, quiz, IDE, and test progress?')) {
       const keepTheme = state.theme;
+      const keepBeginnerOpen = state.beginnerNotesOpen;
+      const keepSidebar = state.sidebarCollapsed;
       state = defaultState();
       state.theme = keepTheme;
+      state.beginnerNotesOpen = keepBeginnerOpen;
+      state.sidebarCollapsed = keepSidebar;
       saveState();
       render();
     }
@@ -1633,6 +2102,11 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
   document.getElementById('menuToggle').addEventListener('click', () => {
     document.getElementById('sidebar').classList.toggle('open');
     document.getElementById('sidebarBackdrop').classList.toggle('open');
+  });
+  document.getElementById('sidebarCollapseBtn').addEventListener('click', () => {
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    applySidebarState();
+    saveStateLocalOnly();
   });
   document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
   window.addEventListener('hashchange', () => {
@@ -1642,6 +2116,7 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
 
   // Boot
   applyTheme();
+  applySidebarState();
   updateSyncPill();
   updateGlobalProgress();
   currentView = parseHash();

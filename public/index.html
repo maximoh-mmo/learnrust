@@ -3,8 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Interactive Rust learning platform with 21 structured chapters, dual-mode beginner walkthroughs, quizzes, milestone tests, and an in-browser Coding Lab." />
+  <meta name="theme-color" content="#0f1117" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="LearnRust — Interactive Rust Learning & Coding Lab" />
+  <meta property="og:description" content="Learn Rust hands-on with structured lessons, quizzes, milestone tests, and Rustlings-style coding challenges right in your browser." />
   <title>LearnRust — Interactive Rust Learning & Coding Lab</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161923'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38' fill='%23e56b38'%3E%E2%9A%99%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <header class="topbar">
@@ -29,10 +35,19 @@
 
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <span class="sidebar-title">Curriculum</span>
+        <button id="sidebarCollapseBtn" class="icon-btn sidebar-collapse-btn" type="button" aria-label="Collapse curriculum sidebar" aria-expanded="true" title="Collapse sidebar">«</button>
+      </div>
       <div class="sidebar-header">
         <input id="navSearch" type="search" placeholder="Filter chapters or topics…" aria-label="Filter chapters" />
       </div>
       <nav class="sidebar-nav" id="sidebarNav" aria-label="Curriculum"></nav>
+      <nav class="sidebar-rail" id="sidebarRail" aria-label="Progress breadcrumb"></nav>
+      <div class="sidebar-rail-footer" aria-label="Quick tools">
+        <button class="icon-btn rail-tool-btn" id="railReferenceBtn" type="button" title="Reference & Cheatsheet" aria-label="Reference & Cheatsheet">📚</button>
+        <button class="icon-btn rail-tool-btn" id="railScratchpadBtn" type="button" title="Rust Scratchpad" aria-label="Rust Scratchpad">⚡</button>
+      </div>
       <div class="sidebar-footer">
         <button class="ghost-btn" id="openReferenceBtn">📚 Reference & Cheatsheet</button>
         <button class="ghost-btn" id="openScratchpadBtn">⚡ Rust Scratchpad</button>
@@ -42,9 +57,19 @@
 
     <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-    <main class="main-content" id="mainContent">
-      <div class="loading">Loading Rust curriculum…</div>
-    </main>
+    <div class="main-column">
+      <main class="main-content" id="mainContent">
+        <div class="loading">Loading Rust curriculum…</div>
+      </main>
+      <footer class="site-footer" aria-label="Legal and attribution">
+        <span>LearnRust · Independent learning project (MIT License)</span>
+        <nav class="footer-links" aria-label="Legal links">
+          <a href="#/impressum">Impressum</a>
+          <span aria-hidden="true">·</span>
+          <a href="#/privacy">Datenschutz / Privacy</a>
+        </nav>
+      </footer>
+    </div>
   </div>
 
   <div class="modal-backdrop" id="syncModal" hidden>
@@ -60,13 +85,13 @@
     </div>
   </div>
 
-  <script src="/data/part1.js"></script>
-  <script src="/data/part2.js"></script>
-  <script src="/data/part3.js"></script>
-  <script src="/data/part4.js"></script>
-  <script src="/data/part5.js"></script>
-  <script src="/data/tests.js"></script>
-  <script src="/data/index.js"></script>
-  <script src="/app.js"></script>
+  <script src="./data/part1.js?v=3"></script>
+  <script src="./data/part2.js?v=3"></script>
+  <script src="./data/part3.js?v=3"></script>
+  <script src="./data/part4.js?v=3"></script>
+  <script src="./data/part5.js?v=3"></script>
+  <script src="./data/tests.js?v=3"></script>
+  <script src="./data/index.js?v=3"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>
