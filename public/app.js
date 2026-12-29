@@ -62,13 +62,29 @@
       .replace(/"/g, '&quot;');
   }
 
+  function getChapterExercises(ch) {
+    return [ch.exercise, ...(ch.extraExercises || [])];
+  }
+
+  function isExercisePassed(ch, ex) {
+    if (state.exercisesById && state.exercisesById[ex.id]?.passed) return true;
+    if (ex.id === ch.exercise.id && state.exercises[ch.id]?.passed) return true;
+    return false;
+  }
+
+  function getChapterLabStatus(ch) {
+    const all = getChapterExercises(ch);
+    const solved = all.filter((ex) => isExercisePassed(ch, ex)).length;
+    return { solved, total: all.length, complete: solved === all.length };
+  }
+
   function computeProgress() {
     const totalItems = CHAPTERS.length * 3 + TESTS.length;
     let done = 0;
     for (const ch of CHAPTERS) {
       if (state.lessonsRead[ch.id]) done++;
       if (state.quizzes[ch.id]?.passed) done++;
-      if (state.exercises[ch.id]?.passed) done++;
+      if (getChapterLabStatus(ch).complete) done++;
     }
     for (const t of TESTS) {
       if (state.tests[t.id]?.passed) done++;
@@ -141,7 +157,7 @@
         const active = currentView.type === 'chapter' && currentView.id === ch.id ? 'active' : '';
         const lDone = state.lessonsRead[ch.id] ? 'done' : '';
         const qDone = state.quizzes[ch.id]?.passed ? 'done' : '';
-        const eDone = state.exercises[ch.id]?.passed ? 'done' : '';
+        const eDone = getChapterLabStatus(ch).complete ? 'done' : '';
         html += `
           <button class="nav-item ${active}" data-go-chapter="${ch.id}">
             <span class="nav-item-title">
@@ -225,11 +241,11 @@
   function renderHome(main) {
     const lessonsCount = Object.values(state.lessonsRead).filter(Boolean).length;
     const quizPassed = Object.values(state.quizzes).filter((q) => q?.passed).length;
-    const exPassed = Object.values(state.exercises).filter((e) => e?.passed).length;
+    const exPassed = CHAPTERS.filter((c) => getChapterLabStatus(c).complete).length;
     const testsPassed = Object.values(state.tests).filter((t) => t?.passed).length;
-    const totalTasks = CHAPTERS.reduce((s, c) => s + 1 + (c.extraExercises?.length || 0), 0);
+    const totalTasks = CHAPTERS.reduce((s, c) => s + getChapterExercises(c).length, 0);
 
-    const nextCh = CHAPTERS.find((c) => !state.lessonsRead[c.id] || !state.quizzes[c.id]?.passed || !state.exercises[c.id]?.passed) || CHAPTERS[0];
+    const nextCh = CHAPTERS.find((c) => !state.lessonsRead[c.id] || !state.quizzes[c.id]?.passed || !getChapterLabStatus(c).complete) || CHAPTERS[0];
 
     const parts = [1, 2, 3, 4, 5].map((p) => {
       const chs = CHAPTERS.filter((c) => c.part === p);
@@ -277,7 +293,7 @@
         </div>
       </section>
 
-      <h2 style="margin: 0 0 14px; font-size: 1.25rem;">Curriculum Roadmap (20 Chapters · 5 Parts)</h2>
+      <h2 style="margin: 0 0 14px; font-size: 1.25rem;">Curriculum Roadmap (${CHAPTERS.length} Chapters · 5 Parts)</h2>
       <section class="parts-grid">
         ${parts.map((g) => `
           <div class="part-card">
@@ -288,7 +304,7 @@
             </div>
             <div class="part-chapter-links">
               ${g.chapters.map((ch) => {
-                const done = state.lessonsRead[ch.id] && state.quizzes[ch.id]?.passed && state.exercises[ch.id]?.passed;
+                const done = state.lessonsRead[ch.id] && state.quizzes[ch.id]?.passed && getChapterLabStatus(ch).complete;
                 return `<button class="part-ch-link" data-open-ch="${ch.id}">
                   <span>${ch.id}. ${esc(ch.title)}</span>
                   <span style="color:${done ? 'var(--success)' : 'var(--text-muted)'}">${done ? '✓' : '→'}</span>
@@ -327,7 +343,7 @@
   function renderChapter(main, ch, tab) {
     const lessonDone = Boolean(state.lessonsRead[ch.id]);
     const quizState = state.quizzes[ch.id];
-    const exState = state.exercises[ch.id];
+    const lab = getChapterLabStatus(ch);
     const prevCh = CHAPTERS.find((c) => c.id === ch.id - 1);
     const nextCh = CHAPTERS.find((c) => c.id === ch.id + 1);
     const testAfter = TESTS.find((t) => t.afterChapter === ch.id);
@@ -353,11 +369,11 @@
         </button>
         <span class="tab-sep" aria-hidden="true">›</span>
         <button class="tab-btn ${tab === 'ide' ? 'active' : ''}" data-tab="ide">
-          <span class="step-num">3</span> Coding Lab ${exState?.passed ? '<span class="tab-check">✓</span>' : ''}
+          <span class="step-num">3</span> Coding Lab ${lab.total > 1 ? `(${lab.solved}/${lab.total})` : ''} ${lab.complete ? '<span class="tab-check">✓</span>' : ''}
         </button>
         <span class="tab-sep" aria-hidden="true">›</span>
         <button class="tab-btn ${tab === 'summary' ? 'active' : ''}" data-tab="summary">
-          <span class="step-num">4</span> Summary ${(lessonDone && quizState?.passed && exState?.passed) ? '<span class="tab-check">✓</span>' : ''}
+          <span class="step-num">4</span> Summary ${(lessonDone && quizState?.passed && lab.complete) ? '<span class="tab-check">✓</span>' : ''}
         </button>
       </div>
 
@@ -651,8 +667,8 @@
         <div id="hintsContainer"></div>
 
         <div class="lesson-footer">
-          <button class="btn" id="ideBackQuizBtn">← Back to Quiz</button>
-          <button class="btn btn-primary" id="ideNextSummaryBtn">Continue to Summary →</button>
+          <button class="btn" id="ideBackBtn">${selectedIdx > 0 ? `← Back to Task ${selectedIdx}` : '← Back to Quiz'}</button>
+          <button class="btn btn-primary" id="ideNextBtn">${selectedIdx < allEx.length - 1 ? `Continue to Task ${selectedIdx + 2}: ${esc(allEx[selectedIdx + 1].title.split(':')[0])} →` : 'Continue to Summary →'}</button>
         </div>
       </div>
     `;
@@ -665,11 +681,21 @@
       });
 
       const editor = document.getElementById('codeEditor');
-      document.getElementById('ideBackQuizBtn').addEventListener('click', () => {
-        navigate({ type: 'chapter', id: ch.id, tab: 'quiz' });
+      document.getElementById('ideBackBtn').addEventListener('click', () => {
+        if (selectedIdx > 0) {
+          selectedIdx -= 1;
+          drawTask();
+        } else {
+          navigate({ type: 'chapter', id: ch.id, tab: 'quiz' });
+        }
       });
-      document.getElementById('ideNextSummaryBtn').addEventListener('click', () => {
-        navigate({ type: 'chapter', id: ch.id, tab: 'summary' });
+      document.getElementById('ideNextBtn').addEventListener('click', () => {
+        if (selectedIdx < allEx.length - 1) {
+          selectedIdx += 1;
+          drawTask();
+        } else {
+          navigate({ type: 'chapter', id: ch.id, tab: 'summary' });
+        }
       });
       const runBtn = document.getElementById('runCodeBtn');
       const statusEl = document.getElementById('outputStatus');
@@ -777,6 +803,15 @@
               pill.classList.add('solved');
               pill.textContent = '✓ ' + pill.textContent.trim();
             }
+            const labNow = getChapterLabStatus(ch);
+            const labTab = document.querySelector('.tab-btn[data-tab="ide"]');
+            if (labTab) {
+              labTab.innerHTML = `<span class="step-num">3</span> Coding Lab ${labNow.total > 1 ? `(${labNow.solved}/${labNow.total})` : ''} ${labNow.complete ? '<span class="tab-check">✓</span>' : ''}`;
+            }
+            const sumTab = document.querySelector('.tab-btn[data-tab="summary"]');
+            if (sumTab && state.lessonsRead[ch.id] && state.quizzes[ch.id]?.passed && labNow.complete) {
+              sumTab.innerHTML = `<span class="step-num">4</span> Summary <span class="tab-check">✓</span>`;
+            }
           } else {
             statusEl.className = 'output-status fail';
             if (data.timedOut) {
@@ -805,8 +840,8 @@
   function renderSummaryTab(container, ch) {
     const lessonDone = Boolean(state.lessonsRead[ch.id]);
     const quizState = state.quizzes[ch.id];
-    const exState = state.exercises[ch.id];
-    const allDone = lessonDone && quizState?.passed && exState?.passed;
+    const lab = getChapterLabStatus(ch);
+    const allDone = lessonDone && quizState?.passed && lab.complete;
     const nextCh = CHAPTERS.find((c) => c.id === ch.id + 1);
     const testAfter = TESTS.find((t) => t.afterChapter === ch.id);
 
@@ -869,10 +904,10 @@
         </div>
         <div class="stat-card">
           <div class="stat-label">3. Coding Lab</div>
-          <div class="stat-value" style="font-size:1.15rem;color:${exState?.passed ? 'var(--success)' : 'var(--text-muted)'};">
-            ${exState?.passed ? '✓ Solved' : 'Not solved yet'}
+          <div class="stat-value" style="font-size:1.15rem;color:${lab.complete ? 'var(--success)' : 'var(--text-muted)'};">
+            ${lab.complete ? `✓ Solved${lab.total > 1 ? ` (${lab.solved}/${lab.total})` : ''}` : (lab.total > 1 ? `${lab.solved}/${lab.total} solved` : 'Not solved yet')}
           </div>
-          ${!exState?.passed ? `<button class="btn btn-sm" style="margin-top:10px;" id="sumGoIde">Open IDE →</button>` : ''}
+          ${!lab.complete ? `<button class="btn btn-sm" style="margin-top:10px;" id="sumGoIde">Open Coding Lab →</button>` : ''}
         </div>
       </div>
 
