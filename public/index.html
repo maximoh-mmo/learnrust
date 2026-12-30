@@ -20,7 +20,7 @@
   <meta name="twitter:image" content="https://learnrust.maxheinze.com/og-image.svg" />
   <title>LearnRust — Interactive Rust Learning & Coding Lab</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161923'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38' fill='%23e56b38'%3E%E2%9A%99%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -55,12 +55,14 @@
       <nav class="sidebar-nav" id="sidebarNav" aria-label="Curriculum"></nav>
       <nav class="sidebar-rail" id="sidebarRail" aria-label="Progress breadcrumb"></nav>
       <div class="sidebar-rail-footer" aria-label="Quick tools">
+        <button class="icon-btn rail-tool-btn" id="railDailyBtn" type="button" title="Daily Challenge" aria-label="Daily Challenge">🏆</button>
         <button class="icon-btn rail-tool-btn" id="railMapBtn" type="button" title="Skill Tree Map" aria-label="Skill Tree Map">🗺</button>
         <button class="icon-btn rail-tool-btn" id="railReferenceBtn" type="button" title="Reference & Cheatsheet" aria-label="Reference & Cheatsheet">📚</button>
         <button class="icon-btn rail-tool-btn" id="railScratchpadBtn" type="button" title="Rust Scratchpad" aria-label="Rust Scratchpad">⚡</button>
         <a class="icon-btn rail-tool-btn bmc-rail-link" href="https://buymeacoffee.com/maxheinze" target="_blank" rel="noopener noreferrer" title="Buy me a coffee" aria-label="Buy me a coffee">☕</a>
       </div>
       <div class="sidebar-footer">
+        <button class="ghost-btn" id="openDailyBtn">🏆 Daily Challenge</button>
         <button class="ghost-btn" id="openMapBtn">🗺 Skill Tree Map</button>
         <button class="ghost-btn" id="openReferenceBtn">📚 Reference & Cheatsheet</button>
         <button class="ghost-btn" id="openScratchpadBtn">⚡ Rust Scratchpad</button>
@@ -113,7 +115,8 @@
   <script src="/data/part4.js?v=4"></script>
   <script src="/data/part5.js?v=4"></script>
   <script src="/data/tests.js?v=4"></script>
+  <script src="/data/daily.js?v=1"></script>
   <script src="/data/index.js?v=4"></script>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

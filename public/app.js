@@ -743,6 +743,7 @@
     if (view.type === 'scratchpad') return '/scratchpad';
     if (view.type === 'reference') return '/reference';
     if (view.type === 'map') return '/map';
+    if (view.type === 'daily') return '/daily';
     if (view.type === 'impressum') return '/impressum';
     if (view.type === 'privacy') return '/privacy';
     return '/';
@@ -764,6 +765,7 @@
     if (clean === '/scratchpad') return { type: 'scratchpad' };
     if (clean === '/reference') return { type: 'reference' };
     if (clean === '/map') return { type: 'map' };
+    if (clean === '/daily') return { type: 'daily' };
     if (clean === '/impressum') return { type: 'impressum' };
     if (clean === '/privacy' || clean === '/datenschutz') return { type: 'privacy' };
     return { type: 'home' };
@@ -855,6 +857,7 @@
           <button class="btn btn-primary" id="resumeBtn">
             ${lessonsCount === 0 ? 'Start Chapter 1' : `Continue: Ch. ${nextCh.id} · ${esc(nextCh.title)}`} →
           </button>
+          <button class="btn" id="heroDailyBtn">🏆 Daily Challenge</button>
           <button class="btn" id="heroMapBtn">🗺 Skill Tree</button>
           <button class="btn" id="heroRefBtn">📚 Reference</button>
           <button class="btn" id="heroScratchpadBtn">⚡ Scratchpad</button>
@@ -920,6 +923,9 @@
     });
     document.getElementById('heroScratchpadBtn').addEventListener('click', () => {
       navigate({ type: 'scratchpad' });
+    });
+    document.getElementById('heroDailyBtn').addEventListener('click', () => {
+      navigate({ type: 'daily' });
     });
     document.getElementById('heroMapBtn').addEventListener('click', () => {
       navigate({ type: 'map' });
@@ -1961,6 +1967,345 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     });
   }
 
+  let dailyTimerInterval = null;
+
+  function getTodayDaily() {
+    const bank = window.LEARN_RUST_DAILY || [];
+    const dateStr = new Date().toISOString().slice(0, 10);
+    if (!bank.length) return { date: dateStr, challenge: null };
+    const dayIndex = Math.floor(Date.now() / 86_400_000) % bank.length;
+    return { date: dateStr, challenge: bank[dayIndex] };
+  }
+
+  function formatDuration(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function computeDailyScoreLocal(attempts, elapsedMs) {
+    const safeAttempts = Math.max(1, Math.floor(attempts));
+    const elapsedSec = Math.max(0, Math.floor(elapsedMs / 1000));
+    return Math.max(100, 1000 - (safeAttempts - 1) * 100 - Math.floor(elapsedSec / 5));
+  }
+
+  function renderDaily(main) {
+    if (dailyTimerInterval) {
+      clearInterval(dailyTimerInterval);
+      dailyTimerInterval = null;
+    }
+    const { date, challenge } = getTodayDaily();
+    if (!challenge) {
+      main.innerHTML = '<div class="loading">No daily challenge available today.</div>';
+      return;
+    }
+
+    const dailyKey = `learnrust_daily_${date}`;
+    let dailyState;
+    try {
+      dailyState = JSON.parse(localStorage.getItem(dailyKey) || 'null');
+    } catch {
+      dailyState = null;
+    }
+    if (!dailyState || dailyState.challengeId !== challenge.id) {
+      dailyState = {
+        challengeId: challenge.id,
+        startedAt: null,
+        attempts: 0,
+        solvedAt: null,
+        elapsedMs: 0,
+        score: null,
+        submitted: false,
+        lastCode: challenge.starterCode,
+      };
+    }
+
+    function persistDaily() {
+      try { localStorage.setItem(dailyKey, JSON.stringify(dailyState)); } catch {}
+    }
+
+    let hintsShown = 0;
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Daily Coding Challenge · ${esc(date)} (UTC)</div>
+        <h1>🏆 ${esc(challenge.title)}</h1>
+        <p class="chapter-subtitle">${esc(challenge.prompt)}</p>
+        <div class="tag-row">
+          <span class="tag">${esc(challenge.difficulty)}</span>
+          <span class="tag">Scoring: 1000 base · −100/extra attempt · −1/5s</span>
+        </div>
+      </div>
+
+      <div class="daily-stats-bar">
+        <span class="daily-stat-pill">⏱ Time: <strong id="dailyTimer">${formatDuration(dailyState.elapsedMs || 0)}</strong></span>
+        <span class="daily-stat-pill">🎯 Attempts: <strong id="dailyAttempts">${dailyState.attempts}</strong></span>
+        <span class="daily-stat-pill">★ Est. Score: <strong id="dailyScore">${dailyState.score !== null ? dailyState.score : computeDailyScoreLocal(Math.max(1, dailyState.attempts), dailyState.elapsedMs || 0)}</strong></span>
+        ${dailyState.solvedAt ? '<span class="tag" style="color:var(--success);border-color:var(--success);">✓ Solved today!</span>' : ''}
+      </div>
+
+      <div class="ide-wrapper">
+        <div class="ide-prompt-card">
+          <p><strong>Instructions:</strong> ${esc(challenge.instructions)}</p>
+        </div>
+
+        <div class="ide-grid">
+          <div class="editor-pane">
+            <div class="pane-bar">
+              <span>daily.rs</span>
+              <span>Ctrl/Cmd + Enter to run</span>
+            </div>
+            <textarea class="editor-textarea" id="dailyEditor" spellcheck="false">${esc(dailyState.lastCode || challenge.starterCode)}</textarea>
+            <div class="ide-toolbar">
+              <button class="btn btn-primary btn-sm" id="dailyRunBtn">▶ Compile & Run Tests</button>
+              <button class="btn btn-sm" id="dailyResetBtn">↺ Reset</button>
+              <span class="spacer"></span>
+              <button class="btn btn-sm" id="dailyHintBtn">💡 Hint</button>
+            </div>
+          </div>
+
+          <div class="output-pane">
+            <div class="pane-bar">
+              <span>Compiler Output</span>
+              <span id="dailyTiming">—</span>
+            </div>
+            <div class="output-status idle" id="dailyStatus">Ready — timer starts on your first edit or run.</div>
+            <div class="output-body" id="dailyOutput">Pass all unit tests to unlock today’s Top-10 Leaderboard submission.</div>
+            <div id="dailyCoach"></div>
+          </div>
+        </div>
+
+        <div id="dailyHints"></div>
+        <div id="dailySubmitWrap"></div>
+      </div>
+
+      <article class="lesson-section" style="margin-top:20px;">
+        <div class="ref-head-row">
+          <h2>🏅 Today’s Top 10 Leaderboard (${esc(date)})</h2>
+          <button class="btn btn-sm" id="refreshLbBtn">↻ Refresh</button>
+        </div>
+        <div class="ref-table-wrap">
+          <table class="ref-table">
+            <thead><tr><th>Rank</th><th>Coder</th><th>Score</th><th>Attempts</th><th>Time</th></tr></thead>
+            <tbody id="dailyLbBody"><tr><td colspan="5" style="color:var(--text-muted);">Loading leaderboard…</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    `;
+
+    const ed = document.getElementById('dailyEditor');
+    const timerEl = document.getElementById('dailyTimer');
+    const attemptsEl = document.getElementById('dailyAttempts');
+    const scoreEl = document.getElementById('dailyScore');
+    const runBtn = document.getElementById('dailyRunBtn');
+    const statusEl = document.getElementById('dailyStatus');
+    const outputEl = document.getElementById('dailyOutput');
+    const timingEl = document.getElementById('dailyTiming');
+    const coachEl = document.getElementById('dailyCoach');
+    const hintsEl = document.getElementById('dailyHints');
+    const submitWrap = document.getElementById('dailySubmitWrap');
+    const lbBody = document.getElementById('dailyLbBody');
+
+    function ensureTimerStarted() {
+      if (!dailyState.startedAt && !dailyState.solvedAt) {
+        dailyState.startedAt = Date.now();
+        persistDaily();
+      }
+    }
+
+    function updateTimerTick() {
+      if (dailyState.solvedAt) {
+        timerEl.textContent = formatDuration(dailyState.elapsedMs);
+        scoreEl.textContent = String(dailyState.score);
+        return;
+      }
+      if (!dailyState.startedAt) return;
+      const ms = Date.now() - dailyState.startedAt;
+      timerEl.textContent = formatDuration(ms);
+      scoreEl.textContent = String(computeDailyScoreLocal(Math.max(1, dailyState.attempts), ms));
+    }
+
+    updateTimerTick();
+    if (!dailyState.solvedAt) {
+      dailyTimerInterval = setInterval(updateTimerTick, 1000);
+    }
+
+    function renderLeaderboard(entries) {
+      if (!entries || !entries.length) {
+        lbBody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);">No submissions yet today — be the first on the board!</td></tr>';
+        return;
+      }
+      lbBody.innerHTML = entries.map((e, idx) => {
+        const rank = idx + 1;
+        const cls = rank <= 3 ? `r${rank}` : '';
+        const badge = e.username ? ` <span class="tag">@${esc(e.username)}</span>` : '';
+        return `<tr>
+          <td class="lb-rank ${cls}">#${rank}</td>
+          <td><strong>${esc(e.display_name)}</strong>${badge}</td>
+          <td><strong>${e.score}</strong></td>
+          <td>${e.attempts}</td>
+          <td>${formatDuration(e.elapsed_ms)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function loadLeaderboard() {
+      try {
+        const res = await fetch(`/api/daily/leaderboard?date=${encodeURIComponent(date)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderLeaderboard(data.entries || []);
+      } catch {
+        lbBody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);">Leaderboard unavailable right now (requires Cloudflare D1 or local server).</td></tr>';
+      }
+    }
+
+    function renderSubmitBox() {
+      if (!dailyState.solvedAt) { submitWrap.innerHTML = ''; return; }
+      if (dailyState.submitted) {
+        submitWrap.innerHTML = `<div class="daily-submit-card"><h3>✓ Submitted to Today’s Leaderboard!</h3><p class="modal-sub">Final score: <strong>${dailyState.score}</strong> · Attempts: <strong>${dailyState.attempts}</strong> · Time: <strong>${formatDuration(dailyState.elapsedMs)}</strong>.</p></div>`;
+        return;
+      }
+      const defaultName = session?.username || '';
+      submitWrap.innerHTML = `
+        <div class="daily-submit-card">
+          <h3>✓ Challenge Solved! Score: ${dailyState.score}</h3>
+          <p class="modal-sub">Attempts: <strong>${dailyState.attempts}</strong> · Time: <strong>${formatDuration(dailyState.elapsedMs)}</strong>. Post your run to today’s Top 10:</p>
+          <div class="daily-submit-row">
+            <input id="dailyNameInput" type="text" maxlength="20" placeholder="Display name (2–20 chars)" value="${esc(defaultName)}" />
+            <button class="btn btn-primary btn-sm" id="dailySubmitBtn">Post Score</button>
+          </div>
+          <div class="sync-msg" id="dailySubmitMsg"></div>
+        </div>
+      `;
+      document.getElementById('dailySubmitBtn').addEventListener('click', async () => {
+        const name = (document.getElementById('dailyNameInput').value || '').trim();
+        const msgEl = document.getElementById('dailySubmitMsg');
+        if (name.length < 2) {
+          msgEl.className = 'sync-msg err';
+          msgEl.textContent = 'Enter a display name (2–20 chars).';
+          return;
+        }
+        try {
+          const headers = { 'Content-Type': 'application/json' };
+          if (session?.token) headers['Authorization'] = `Bearer ${session.token}`;
+          const res = await fetch('/api/daily/leaderboard', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              date,
+              challengeId: challenge.id,
+              displayName: name,
+              attempts: dailyState.attempts,
+              elapsedMs: Math.max(500, dailyState.elapsedMs),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            msgEl.className = 'sync-msg err';
+            msgEl.textContent = data.error || 'Could not submit score.';
+            return;
+          }
+          dailyState.submitted = true;
+          dailyState.score = data.score;
+          persistDaily();
+          renderLeaderboard(data.entries || []);
+          renderSubmitBox();
+        } catch (err) {
+          msgEl.className = 'sync-msg err';
+          msgEl.textContent = `Submit failed: ${err.message}`;
+        }
+      });
+    }
+
+    ed.addEventListener('input', () => {
+      ensureTimerStarted();
+      dailyState.lastCode = ed.value;
+      persistDaily();
+    });
+    ed.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = ed.selectionStart;
+        ed.value = ed.value.slice(0, s) + '    ' + ed.value.slice(ed.selectionEnd);
+        ed.selectionStart = ed.selectionEnd = s + 4;
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runBtn.click();
+      }
+    });
+
+    document.getElementById('dailyResetBtn').addEventListener('click', () => {
+      ed.value = challenge.starterCode;
+      dailyState.lastCode = challenge.starterCode;
+      persistDaily();
+    });
+    document.getElementById('dailyHintBtn').addEventListener('click', () => {
+      if (hintsShown < challenge.hints.length) hintsShown++;
+      hintsEl.innerHTML = `<div class="hints-box"><strong>Hints (${hintsShown}/${challenge.hints.length}):</strong><ul>${challenge.hints.slice(0, hintsShown).map((h) => `<li>${esc(h)}</li>`).join('')}</ul></div>`;
+    });
+    document.getElementById('refreshLbBtn').addEventListener('click', loadLeaderboard);
+
+    runBtn.addEventListener('click', async () => {
+      ensureTimerStarted();
+      if (!dailyState.solvedAt) {
+        dailyState.attempts += 1;
+        attemptsEl.textContent = String(dailyState.attempts);
+        persistDaily();
+      }
+      runBtn.disabled = true;
+      statusEl.className = 'output-status idle';
+      statusEl.textContent = runnerBackend === 'playground' ? 'Compiling via Rust Playground API…' : 'Compiling with local rustc…';
+      outputEl.textContent = '';
+      coachEl.innerHTML = '';
+
+      try {
+        const data = await executeRust({ code: ed.value, mode: 'test' });
+        if (!data.ok) {
+          statusEl.className = 'output-status fail';
+          statusEl.textContent = 'Runner Error';
+          outputEl.textContent = data.error || 'Unknown error.';
+          return;
+        }
+        timingEl.textContent = data.backend === 'playground' ? `playground · ${data.compileMs}ms` : `compile ${data.compileMs}ms · run ${data.runMs}ms`;
+        if (!data.compiled) {
+          statusEl.className = 'output-status fail';
+          statusEl.textContent = `Compilation Failed ${data.errorCodes.length ? `(${data.errorCodes.join(', ')})` : ''}`;
+          outputEl.textContent = data.compileStderr || '';
+          const tips = (data.errorCodes || []).map((c) => ({ code: c, tip: ERROR_TIPS_GLOBAL[c] })).filter((x) => x.tip);
+          if (tips.length) coachEl.innerHTML = tips.map((t) => `<div class="coach-box"><strong>Coach (${t.code}):</strong> ${esc(t.tip)}</div>`).join('');
+          return;
+        }
+        outputEl.textContent = ((data.compileWarnings ? `--- warnings ---\n${data.compileWarnings}\n\n` : '') + (data.stdout || '') + (data.stderr ? `\n--- stderr ---\n${data.stderr}` : '')).trim() || '(no output)';
+        if (data.success) {
+          if (!dailyState.solvedAt) {
+            dailyState.solvedAt = Date.now();
+            dailyState.elapsedMs = Math.max(500, dailyState.solvedAt - (dailyState.startedAt || dailyState.solvedAt));
+            dailyState.score = computeDailyScoreLocal(dailyState.attempts, dailyState.elapsedMs);
+            persistDaily();
+            if (dailyTimerInterval) { clearInterval(dailyTimerInterval); dailyTimerInterval = null; }
+            updateTimerTick();
+          }
+          statusEl.className = 'output-status pass';
+          statusEl.textContent = `✓ All Tests Passed! Score: ${dailyState.score}`;
+          renderSubmitBox();
+        } else {
+          statusEl.className = 'output-status fail';
+          statusEl.textContent = `Tests Failed (${data.testSummary?.passed || 0} passed, ${data.testSummary?.failed || 0} failed)`;
+        }
+      } catch (err) {
+        statusEl.className = 'output-status fail';
+        statusEl.textContent = 'Runner unavailable';
+        outputEl.textContent = String(err);
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+
+    renderSubmitBox();
+    loadLeaderboard();
+  }
+
   function renderImpressum(main) {
     const op = LEGAL_OPERATOR;
     const isPlaceholder = op.name.includes('[') || op.email.includes('[');
@@ -2137,6 +2482,13 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
         '/map'
       );
       renderSkillTree(main);
+    } else if (currentView.type === 'daily') {
+      updateSeoMeta(
+        'Daily Rust Challenge & Leaderboard — LearnRust',
+        'Solve today’s daily Rust coding challenge scored on correctness, attempts, and speed — and climb the Top 10 leaderboard.',
+        '/daily'
+      );
+      renderDaily(main);
     } else if (currentView.type === 'impressum') {
       updateSeoMeta('Impressum — LearnRust', 'Legal notice (Impressum) for LearnRust.', '/impressum');
       renderImpressum(main);
@@ -2346,6 +2698,14 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
   document.getElementById('navSearch').addEventListener('input', (e) => {
     searchFilter = e.target.value;
     renderSidebar();
+  });
+  document.getElementById('openDailyBtn').addEventListener('click', () => {
+    navigate({ type: 'daily' });
+    closeMobileSidebar();
+  });
+  document.getElementById('railDailyBtn').addEventListener('click', () => {
+    navigate({ type: 'daily' });
+    closeMobileSidebar();
   });
   document.getElementById('openMapBtn').addEventListener('click', () => {
     navigate({ type: 'map' });

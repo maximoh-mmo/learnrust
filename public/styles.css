@@ -1208,6 +1208,55 @@ code {
 .error-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.88rem; }
 .error-card p { margin: 0; font-size: 0.84rem; color: var(--text-muted); line-height: 1.45; flex: 1; }
 
+/* Daily Challenge & Leaderboard */
+.daily-stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.daily-stat-pill {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.daily-stat-pill strong { color: var(--accent); }
+.daily-submit-card {
+  background: var(--success-soft);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-top: 14px;
+}
+.daily-submit-card h3 { margin: 0 0 6px; font-size: 1rem; color: var(--success); }
+.daily-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: center;
+}
+.daily-submit-row input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 11px;
+  font-size: 0.88rem;
+  min-width: 190px;
+  outline: none;
+}
+.daily-submit-row input:focus { border-color: var(--accent); }
+.lb-rank { font-family: var(--font-mono); font-weight: 700; width: 44px; }
+.lb-rank.r1 { color: #fbbf24; }
+.lb-rank.r2 { color: #cbd5e1; }
+.lb-rank.r3 { color: #e58e5a; }
+
 .callout {
   border-left: 3px solid var(--info);
   background: var(--info-soft);

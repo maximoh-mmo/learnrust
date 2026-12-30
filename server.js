@@ -369,6 +369,7 @@ function loadStore() {
     return {
       users: parsed.users || {},
       sessions: parsed.sessions || {},
+      dailyLeaderboard: Array.isArray(parsed.dailyLeaderboard) ? parsed.dailyLeaderboard : [],
     };
   } catch {
     return { users: {}, sessions: {} };
@@ -540,6 +541,75 @@ function handleDeleteAccount(req, res) {
   return sendJson(res, 200, { ok: true });
 }
 
+function computeDailyScore(attempts, elapsedMs) {
+  const safeAttempts = Math.max(1, Math.min(999, Math.floor(attempts)));
+  const elapsedSec = Math.max(0, Math.floor(elapsedMs / 1000));
+  return Math.max(100, 1000 - (safeAttempts - 1) * 100 - Math.floor(elapsedSec / 5));
+}
+
+function sortDailyEntries(list) {
+  return [...list].sort((a, b) =>
+    (b.score - a.score) ||
+    (a.attempts - b.attempts) ||
+    (a.elapsed_ms - b.elapsed_ms) ||
+    String(a.created_at).localeCompare(String(b.created_at))
+  ).slice(0, 10);
+}
+
+function handleGetDailyLeaderboard(req, res, urlObj) {
+  const date = urlObj.searchParams.get('date') || new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return sendJson(res, 400, { ok: false, error: 'Invalid date format (expected YYYY-MM-DD).' });
+  }
+  const store = loadStore();
+  const all = Array.isArray(store.dailyLeaderboard) ? store.dailyLeaderboard : [];
+  const entries = sortDailyEntries(all.filter((e) => e.challenge_date === date));
+  return sendJson(res, 200, { ok: true, date, entries });
+}
+
+async function handlePostDailyLeaderboard(req, res) {
+  let body;
+  try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : new Date().toISOString().slice(0, 10);
+  const challengeId = String(body.challengeId || '').trim().slice(0, 64);
+  const attempts = Number(body.attempts);
+  const elapsedMs = Number(body.elapsedMs);
+
+  const store = loadStore();
+  const auth = getAuthUser(req, store);
+  const displayName = String(body.displayName || (auth ? auth.username : '')).trim().replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 20);
+
+  if (!challengeId) return sendJson(res, 400, { ok: false, error: 'Missing challengeId.' });
+  if (displayName.length < 2) return sendJson(res, 400, { ok: false, error: 'Display name must be 2–20 characters.' });
+  if (!Number.isFinite(attempts) || attempts < 1 || attempts > 999) return sendJson(res, 400, { ok: false, error: 'Invalid attempt count.' });
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 500 || elapsedMs > 86_400_000) return sendJson(res, 400, { ok: false, error: 'Invalid elapsed time.' });
+
+  const entry = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    challenge_date: date,
+    challenge_id: challengeId,
+    display_name: displayName,
+    username: auth ? auth.username : null,
+    attempts: Math.floor(attempts),
+    elapsed_ms: Math.floor(elapsedMs),
+    score: computeDailyScore(attempts, elapsedMs),
+    created_at: new Date().toISOString(),
+  };
+  store.dailyLeaderboard = Array.isArray(store.dailyLeaderboard) ? store.dailyLeaderboard : [];
+  store.dailyLeaderboard.push(entry);
+  saveStore(store);
+
+  const entries = sortDailyEntries(store.dailyLeaderboard.filter((e) => e.challenge_date === date));
+  const rankIdx = entries.findIndex((e) => e.id === entry.id);
+  return sendJson(res, 201, {
+    ok: true,
+    date,
+    score: entry.score,
+    rank: rankIdx >= 0 ? rankIdx + 1 : null,
+    entries,
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = req.url || '/';
   const pathname = url.split('?')[0];
@@ -577,6 +647,12 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'PUT' && pathname === '/api/progress') {
     return handleSaveProgress(req, res);
+  }
+  if (req.method === 'GET' && pathname === '/api/daily/leaderboard') {
+    return handleGetDailyLeaderboard(req, res, new URL(url, 'http://localhost'));
+  }
+  if (req.method === 'POST' && pathname === '/api/daily/leaderboard') {
+    return handlePostDailyLeaderboard(req, res);
   }
 
   if (req.method === 'GET' || req.method === 'HEAD') {
