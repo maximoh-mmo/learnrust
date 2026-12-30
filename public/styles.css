@@ -1046,10 +1046,14 @@ code {
   line-height: 1.55;
   color: #e6e9f2;
 }
-.copy-btn {
+.code-actions {
   position: absolute;
   top: 8px;
   right: 8px;
+  display: inline-flex;
+  gap: 6px;
+}
+.copy-btn {
   background: rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1059,6 +1063,150 @@ code {
   cursor: pointer;
 }
 .copy-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.copy-btn.try-btn {
+  background: rgba(229, 107, 56, 0.2);
+  border-color: rgba(229, 107, 56, 0.45);
+  color: #ffb28e;
+}
+.copy-btn.try-btn:hover { background: rgba(229, 107, 56, 0.34); color: #fff; }
+
+.hero-note {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  max-width: 72ch;
+}
+.hero-note strong { color: var(--text); }
+
+/* Skill Tree Map */
+.skill-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tree-part {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+.tree-part-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.tree-part-head h2 { margin: 2px 0 0; font-size: 1.18rem; }
+.tree-nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+.tree-node {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+.tree-node:hover { border-color: var(--accent); transform: translateY(-1px); }
+.tree-node.active { border-color: rgba(229, 107, 56, 0.65); background: var(--accent-soft); }
+.tree-node.mastered { border-color: rgba(52, 211, 153, 0.55); background: var(--success-soft); }
+.tree-node-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+.tree-node.mastered .tree-node-badge { color: var(--success); font-weight: 700; }
+.tree-node.active .tree-node-badge { color: var(--accent); font-weight: 700; }
+.tree-node-title { font-weight: 600; font-size: 0.92rem; line-height: 1.3; }
+.tree-node-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.tree-lab-count {
+  margin-left: auto;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+.tree-gate {
+  width: 100%;
+  margin-top: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px dashed var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.tree-gate:hover { border-color: var(--accent); }
+.tree-gate.passed { border-color: rgba(52, 211, 153, 0.55); background: var(--success-soft); }
+.tree-connector {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  margin-top: 12px;
+}
+
+/* Interactive Error Decoder */
+.ref-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.ref-head-row h2 { margin: 0; }
+.ref-search {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 11px;
+  font-size: 0.86rem;
+  min-width: 220px;
+  outline: none;
+}
+.ref-search:focus { border-color: var(--accent); }
+.error-decoder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.error-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.error-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.88rem; }
+.error-card p { margin: 0; font-size: 0.84rem; color: var(--text-muted); line-height: 1.45; flex: 1; }
 
 .callout {
   border-left: 3px solid var(--info);

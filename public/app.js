@@ -740,6 +740,7 @@
     else if (view.type === 'test') location.hash = `#/test/${view.id}`;
     else if (view.type === 'scratchpad') location.hash = '#/scratchpad';
     else if (view.type === 'reference') location.hash = '#/reference';
+    else if (view.type === 'map') location.hash = '#/map';
     else if (view.type === 'impressum') location.hash = '#/impressum';
     else if (view.type === 'privacy') location.hash = '#/privacy';
     render();
@@ -765,6 +766,9 @@
     if (hash === '#/reference') {
       return { type: 'reference' };
     }
+    if (hash === '#/map') {
+      return { type: 'map' };
+    }
     if (hash === '#/impressum') {
       return { type: 'impressum' };
     }
@@ -772,6 +776,25 @@
       return { type: 'privacy' };
     }
     return { type: 'home' };
+  }
+
+  function isRunnableRustSnippet(code) {
+    const trimmed = String(code || '').trim();
+    if (!trimmed) return false;
+    if (/^(cargo|rustc|\$|IGNORE_CASE=)/.test(trimmed)) return false;
+    return true;
+  }
+
+  function wrapForScratchpad(code) {
+    const trimmed = String(code || '').trim();
+    if (/\bfn\s+main\s*\(/.test(trimmed)) return trimmed + '\n';
+    return `// Loaded from lesson — tweak and press Compile & Run!\nfn main() {\n${trimmed.split('\n').map((l) => '    ' + l).join('\n')}\n}\n`;
+  }
+
+  function openInScratchpad(code) {
+    state.scratchpadCode = wrapForScratchpad(code);
+    saveState();
+    navigate({ type: 'scratchpad' });
   }
 
   function renderHome(main) {
@@ -801,9 +824,11 @@
           <button class="btn btn-primary" id="resumeBtn">
             ${lessonsCount === 0 ? 'Start Chapter 1' : `Continue: Ch. ${nextCh.id} · ${esc(nextCh.title)}`} →
           </button>
-          <button class="btn" id="heroRefBtn">📚 Reference & Cheatsheet</button>
-          <button class="btn" id="heroScratchpadBtn">⚡ Rust Scratchpad</button>
+          <button class="btn" id="heroMapBtn">🗺 Skill Tree</button>
+          <button class="btn" id="heroRefBtn">📚 Reference</button>
+          <button class="btn" id="heroScratchpadBtn">⚡ Scratchpad</button>
         </div>
+        <p class="hero-note"><strong>Why Rust in the AI era?</strong> The compiler turns memory safety and ownership mistakes into precise, machine-readable diagnostics — giving both humans and AI coding assistants a tight, trustworthy feedback loop.</p>
       </section>
 
       <section class="stats-grid">
@@ -864,6 +889,9 @@
     });
     document.getElementById('heroScratchpadBtn').addEventListener('click', () => {
       navigate({ type: 'scratchpad' });
+    });
+    document.getElementById('heroMapBtn').addEventListener('click', () => {
+      navigate({ type: 'map' });
     });
     document.getElementById('heroRefBtn').addEventListener('click', () => {
       navigate({ type: 'reference' });
@@ -981,7 +1009,10 @@
           </ul>` : ''}
         ${s.code ? `
           <div class="code-block">
-            <button class="copy-btn" data-copy>Copy</button>
+            <div class="code-actions">
+              ${isRunnableRustSnippet(s.code) ? '<button class="copy-btn try-btn" data-try>▶ Try</button>' : ''}
+              <button class="copy-btn" data-copy>Copy</button>
+            </div>
             <pre><code>${esc(s.code)}</code></pre>
           </div>` : ''}
         ${s.beginner ? `
@@ -1023,7 +1054,7 @@
 
     container.querySelectorAll('[data-copy]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const code = btn.parentElement.querySelector('code').textContent;
+        const code = btn.closest('.code-block').querySelector('code').textContent;
         try {
           await navigator.clipboard.writeText(code);
           btn.textContent = 'Copied!';
@@ -1031,6 +1062,13 @@
         } catch {
           btn.textContent = 'Select & copy';
         }
+      });
+    });
+
+    container.querySelectorAll('[data-try]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const code = btn.closest('.code-block').querySelector('code').textContent;
+        openInScratchpad(code);
       });
     });
 
@@ -1714,20 +1752,24 @@
       </article>
 
       <article class="lesson-section">
-        <h2>Common Compiler Error Codes</h2>
-        <div class="ref-table-wrap">
+        <div class="ref-head-row">
+          <h2>Interactive Compiler Error Decoder</h2>
+          <input id="errorSearchInput" type="search" class="ref-search" placeholder="Filter error code (e.g. E0382, borrow)…" aria-label="Filter compiler errors" />
+        </div>
+        <div class="error-decoder-grid" id="errorDecoderGrid"></div>
+        <div class="ref-table-wrap" style="margin-top:16px;">
           <table class="ref-table">
-            <thead><tr><th>Code</th><th>Meaning</th><th>Typical Fix</th></tr></thead>
-            <tbody>
-              ${Object.entries(ERROR_TIPS_GLOBAL).map(([code, tip]) => `<tr><td><code>${code}</code></td><td colspan="2">${esc(tip)}</td></tr>`).join('')}
-            </tbody>
+            <thead><tr><th>Code</th><th>Meaning & Typical Fix</th></tr></thead>
+            <tbody id="errorTableBody"></tbody>
           </table>
         </div>
       </article>
 
       <article class="lesson-section">
         <h2>Rust 2021–2023 Idioms Quick Reference</h2>
-        <div class="code-block"><pre><code>// 1. let ... else (Rust 1.65)
+        <div class="code-block">
+          <div class="code-actions"><button class="copy-btn try-btn" data-ref-try>▶ Try</button></div>
+          <pre><code>// 1. let ... else (Rust 1.65)
 let Some(val) = opt else { return; };
 
 // 2. Inline format args (Rust 1.58)
@@ -1741,6 +1783,151 @@ use std::sync::OnceLock;
 static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
       </article>
     `;
+
+    const FEATURED_ERRORS = [
+      {
+        code: 'E0382',
+        title: 'Use of moved value',
+        fix: 'Borrow with `&` instead of moving ownership, or `.clone()` if you truly need two owners.',
+        fixedCode: 'fn print_len(s: &str) {\n    println!("len = {}", s.len());\n}\n\nfn main() {\n    let s = String::from("rust");\n    print_len(&s);\n    println!("{s}");\n}',
+      },
+      {
+        code: 'E0384',
+        title: 'Cannot assign twice to immutable variable',
+        fix: 'Variables are immutable by default — declare with `let mut` to reassign.',
+        fixedCode: 'fn main() {\n    let mut count = 1;\n    count += 1;\n    println!("{count}");\n}',
+      },
+      {
+        code: 'E0499',
+        title: 'Cannot borrow as mutable more than once',
+        fix: 'Keep mutable borrows non-overlapping so only one `&mut` is active at a time.',
+        fixedCode: 'fn main() {\n    let mut s = String::from("hi");\n    s.push_str("!");\n    let r2 = &mut s;\n    r2.push_str(" rust");\n    println!("{r2}");\n}',
+      },
+      {
+        code: 'E0308',
+        title: 'Mismatched types',
+        fix: 'Check for an accidental trailing semicolon turning a return expression into unit `()`.',
+        fixedCode: 'fn double(x: i32) -> i32 {\n    x * 2 // no semicolon -> returns i32\n}\n\nfn main() {\n    println!("{}", double(21));\n}',
+      },
+      {
+        code: 'E0106',
+        title: 'Missing lifetime specifier',
+        fix: 'Relate input and output reference scopes explicitly with `<\'a>`.',
+        fixedCode: 'fn longest<\'a>(x: &\'a str, y: &\'a str) -> &\'a str {\n    if x.len() >= y.len() { x } else { y }\n}\n\nfn main() {\n    println!("{}", longest("rust", "cargo"));\n}',
+      },
+    ];
+
+    const gridEl = document.getElementById('errorDecoderGrid');
+    const tbodyEl = document.getElementById('errorTableBody');
+    const searchEl = document.getElementById('errorSearchInput');
+
+    function drawErrors(filter) {
+      const q = (filter || '').trim().toLowerCase();
+      const cards = FEATURED_ERRORS.filter((e) => !q || e.code.toLowerCase().includes(q) || e.title.toLowerCase().includes(q) || e.fix.toLowerCase().includes(q));
+      gridEl.innerHTML = cards.map((e, i) => `
+        <div class="error-card">
+          <div class="error-card-head">
+            <code>${e.code}</code>
+            <strong>${esc(e.title)}</strong>
+          </div>
+          <p>${esc(e.fix)}</p>
+          <button class="btn btn-sm" data-err-try="${i}">▶ Try Fix in Scratchpad</button>
+        </div>
+      `).join('');
+      gridEl.querySelectorAll('[data-err-try]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = cards[Number(btn.dataset.errTry)];
+          if (item) openInScratchpad(item.fixedCode);
+        });
+      });
+
+      const rows = Object.entries(ERROR_TIPS_GLOBAL).filter(([code, tip]) => !q || code.toLowerCase().includes(q) || tip.toLowerCase().includes(q));
+      tbodyEl.innerHTML = rows.length
+        ? rows.map(([code, tip]) => `<tr><td><code>${code}</code></td><td>${esc(tip)}</td></tr>`).join('')
+        : '<tr><td colspan="2" style="color:var(--text-muted);">No matching error codes.</td></tr>';
+    }
+
+    drawErrors('');
+    searchEl.addEventListener('input', (e) => drawErrors(e.target.value));
+    const refTry = main.querySelector('[data-ref-try]');
+    if (refTry) {
+      refTry.addEventListener('click', () => {
+        openInScratchpad('fn main() {\n    let opt = Some(42);\n    let Some(val) = opt else { return; };\n    println!("val = {val}");\n}');
+      });
+    }
+  }
+
+  function renderSkillTree(main) {
+    const parts = [1, 2, 3, 4, 5].map((p) => {
+      const chs = CHAPTERS.filter((c) => c.part === p);
+      return {
+        part: p,
+        title: chs[0]?.partTitle || `Part ${p}`,
+        chapters: chs,
+        test: TESTS.find((t) => t.afterChapter === chs[chs.length - 1]?.id),
+      };
+    });
+
+    const { done, totalItems, pct } = computeProgress();
+
+    main.innerHTML = `
+      <div class="chapter-header">
+        <div class="chapter-kicker">Visual Learning Map · ${done}/${totalItems} (${pct}%)</div>
+        <h1>🗺 Rust Skill Tree</h1>
+        <p class="chapter-subtitle">See how every chapter builds on the last — click any node to jump straight in, or clear each Milestone Test gate to unlock mastery.</p>
+      </div>
+
+      <div class="skill-tree">
+        ${parts.map((g, gi) => {
+          const partDone = g.chapters.filter((ch) => state.lessonsRead[ch.id] && state.quizzes[ch.id]?.passed && getChapterLabStatus(ch).complete).length;
+          return `
+            <section class="tree-part">
+              <div class="tree-part-head">
+                <div>
+                  <span class="chapter-kicker">Track ${g.part}</span>
+                  <h2>${esc(g.title)}</h2>
+                </div>
+                <span class="tag">${partDone}/${g.chapters.length} mastered</span>
+              </div>
+              <div class="tree-nodes">
+                ${g.chapters.map((ch) => {
+                  const lDone = Boolean(state.lessonsRead[ch.id]);
+                  const qDone = Boolean(state.quizzes[ch.id]?.passed);
+                  const lab = getChapterLabStatus(ch);
+                  const status = (lDone && qDone && lab.complete) ? 'mastered' : ((lDone || qDone || lab.solved > 0) ? 'active' : 'locked');
+                  return `
+                    <button class="tree-node ${status}" data-tree-ch="${ch.id}">
+                      <div class="tree-node-top">
+                        <span class="tree-node-num">Ch. ${ch.id}</span>
+                        <span class="tree-node-badge">${status === 'mastered' ? '✓ Mastered' : (status === 'active' ? 'In progress' : 'Ready')}</span>
+                      </div>
+                      <div class="tree-node-title">${esc(ch.title)}</div>
+                      <div class="tree-node-dots" aria-hidden="true">
+                        <span class="mini-dot ${lDone ? 'done' : ''}" title="Lesson"></span>
+                        <span class="mini-dot ${qDone ? 'done' : ''}" title="Quiz"></span>
+                        <span class="mini-dot ${lab.complete ? 'done' : ''}" title="Coding Lab"></span>
+                        <span class="tree-lab-count">${lab.solved}/${lab.total} lab</span>
+                      </div>
+                    </button>`;
+                }).join('')}
+              </div>
+              ${g.test ? `
+                <button class="tree-gate ${state.tests[g.test.id]?.passed ? 'passed' : ''}" data-tree-test="${g.test.id}">
+                  <span>★ Milestone Gate: <strong>${esc(g.test.title)}</strong></span>
+                  <span class="nav-test-badge">${state.tests[g.test.id]?.passed ? 'PASSED' : 'TAKE TEST →'}</span>
+                </button>` : ''}
+              ${gi < parts.length - 1 ? '<div class="tree-connector" aria-hidden="true">↓</div>' : ''}
+            </section>`;
+        }).join('')}
+      </div>
+    `;
+
+    main.querySelectorAll('[data-tree-ch]').forEach((b) => {
+      b.addEventListener('click', () => navigate({ type: 'chapter', id: Number(b.dataset.treeCh), tab: 'lesson' }));
+    });
+    main.querySelectorAll('[data-tree-test]').forEach((b) => {
+      b.addEventListener('click', () => navigate({ type: 'test', id: b.dataset.treeTest }));
+    });
   }
 
   function renderImpressum(main) {
@@ -1891,6 +2078,9 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     } else if (currentView.type === 'reference') {
       document.title = 'Reference & Cheatsheet — LearnRust';
       renderReference(main);
+    } else if (currentView.type === 'map') {
+      document.title = 'Skill Tree Map — LearnRust';
+      renderSkillTree(main);
     } else if (currentView.type === 'impressum') {
       document.title = 'Impressum — LearnRust';
       renderImpressum(main);
@@ -2100,6 +2290,14 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
   document.getElementById('navSearch').addEventListener('input', (e) => {
     searchFilter = e.target.value;
     renderSidebar();
+  });
+  document.getElementById('openMapBtn').addEventListener('click', () => {
+    navigate({ type: 'map' });
+    closeMobileSidebar();
+  });
+  document.getElementById('railMapBtn').addEventListener('click', () => {
+    navigate({ type: 'map' });
+    closeMobileSidebar();
   });
   document.getElementById('openReferenceBtn').addEventListener('click', () => {
     navigate({ type: 'reference' });
