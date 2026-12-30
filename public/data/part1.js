@@ -20,7 +20,7 @@ window.LEARN_RUST_PARTS.part1 = [
         code: '# Verify your installation in a terminal:\nrustc --version\ncargo --version\n\n# Update to the latest stable Rust anytime:\nrustup update',
         beginner: {
           title: 'Never installed a compiler before?',
-          body: 'Unlike a web browser that runs JavaScript directly, Rust needs a translator called a <strong>compiler</strong> to turn the text you write into a program your computer can run. Visit <code>rustup.rs</code> to install it with one command — or keep using this site’s built-in Coding Lab right away with zero setup.'
+          body: 'Unlike a web browser that runs JavaScript directly, Rust needs a translator called a <strong>compiler</strong> to turn the text you write into a program your computer can run. Visit <a href="https://rustup.rs" target="_blank" rel="noopener noreferrer"><code>rustup.rs</code></a> to install it with one command — or keep using this site’s built-in Coding Lab right away with zero setup.'
         }
       },
       {
