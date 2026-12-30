@@ -1,4 +1,4 @@
--- Cloudflare D1 (SQLite) schema for LearnRust optional user sync & daily leaderboard
+-- Cloudflare D1 (SQLite) schema for LearnRust optional user sync & daily challenges/leaderboard
 
 CREATE TABLE IF NOT EXISTS users (
   username TEXT PRIMARY KEY,
@@ -16,6 +16,18 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
+
+CREATE TABLE IF NOT EXISTS daily_challenges (
+  challenge_date TEXT PRIMARY KEY,
+  challenge_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  difficulty TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  starter_code TEXT NOT NULL,
+  hints_json TEXT NOT NULL,
+  solution TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS daily_leaderboard (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

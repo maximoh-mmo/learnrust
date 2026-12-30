@@ -1990,14 +1990,43 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     return Math.max(100, 1000 - (safeAttempts - 1) * 100 - Math.floor(elapsedSec / 5));
   }
 
-  function renderDaily(main) {
+  async function renderDaily(main) {
     if (dailyTimerInterval) {
       clearInterval(dailyTimerInterval);
       dailyTimerInterval = null;
     }
-    const { date, challenge } = getTodayDaily();
-    if (!challenge) {
-      main.innerHTML = '<div class="loading">No daily challenge available today.</div>';
+    const fallbackDate = new Date().toISOString().slice(0, 10);
+    main.innerHTML = `<div class="loading">Loading today’s Daily Challenge (${esc(fallbackDate)})…</div>`;
+
+    let date = fallbackDate;
+    let challenge = null;
+    try {
+      const res = await fetch('/api/daily/today');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok && data.challenge) {
+        date = data.date || fallbackDate;
+        challenge = data.challenge;
+      } else {
+        main.innerHTML = `
+          <div class="chapter-header">
+            <div class="chapter-kicker">Daily Coding Challenge · ${esc(fallbackDate)} (UTC)</div>
+            <h1>🏆 Daily Challenge</h1>
+          </div>
+          <div class="lesson-section">
+            <p>${esc(data.error || 'Today’s challenge is not available yet.')}</p>
+            <p style="color:var(--text-muted);font-size:0.9rem;">If you are the site admin, seed the <code>daily_challenges</code> table in Cloudflare D1 using <code>daily-seed.sql</code>.</p>
+          </div>`;
+        return;
+      }
+    } catch {
+      main.innerHTML = `
+        <div class="chapter-header">
+          <div class="chapter-kicker">Daily Coding Challenge · ${esc(fallbackDate)} (UTC)</div>
+          <h1>🏆 Daily Challenge</h1>
+        </div>
+        <div class="lesson-section">
+          <p>Could not load today’s challenge from <code>/api/daily/today</code>. Please try again shortly.</p>
+        </div>`;
       return;
     }
 

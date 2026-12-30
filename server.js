@@ -556,6 +556,28 @@ function sortDailyEntries(list) {
   ).slice(0, 10);
 }
 
+function handleGetDailyToday(req, res, urlObj) {
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const requested = urlObj.searchParams.get('date');
+  const date = (/^\d{4}-\d{2}-\d{2}$/.test(String(requested || '')) && requested <= todayUtc) ? requested : todayUtc;
+  const schedulePath = path.join(__dirname, 'private-daily', 'schedule.json');
+  try {
+    if (!fs.existsSync(schedulePath)) {
+      return sendJson(res, 404, { ok: false, error: 'Daily schedule not seeded locally.' });
+    }
+    const schedule = JSON.parse(fs.readFileSync(schedulePath, 'utf8'));
+    const entry = schedule[date];
+    if (!entry) {
+      return sendJson(res, 404, { ok: false, error: 'No daily challenge scheduled for this date yet.' });
+    }
+    // Intentionally omit `solution`
+    const { solution: _hidden, ...publicChallenge } = entry;
+    return sendJson(res, 200, { ok: true, date, challenge: publicChallenge });
+  } catch {
+    return sendJson(res, 500, { ok: false, error: 'Failed to read local daily schedule.' });
+  }
+}
+
 function handleGetDailyLeaderboard(req, res, urlObj) {
   const date = urlObj.searchParams.get('date') || new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -647,6 +669,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'PUT' && pathname === '/api/progress') {
     return handleSaveProgress(req, res);
+  }
+  if (req.method === 'GET' && pathname === '/api/daily/today') {
+    return handleGetDailyToday(req, res, new URL(url, 'http://localhost'));
   }
   if (req.method === 'GET' && pathname === '/api/daily/leaderboard') {
     return handleGetDailyLeaderboard(req, res, new URL(url, 'http://localhost'));
