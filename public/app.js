@@ -1874,21 +1874,28 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     renderSidebar();
     const main = document.getElementById('mainContent');
     if (currentView.type === 'home') {
+      document.title = 'LearnRust — Interactive Rust Learning & Coding Lab';
       renderHome(main);
     } else if (currentView.type === 'chapter') {
       const ch = CHAPTERS.find((c) => c.id === currentView.id) || CHAPTERS[0];
+      document.title = `Ch. ${ch.id}: ${ch.title} — LearnRust`;
       renderChapter(main, ch, currentView.tab || 'lesson');
     } else if (currentView.type === 'test') {
       const t = TESTS.find((x) => x.id === currentView.id);
+      document.title = t ? `${t.title} — LearnRust` : 'LearnRust — Interactive Rust Learning & Coding Lab';
       if (t) renderTest(main, t);
       else renderHome(main);
     } else if (currentView.type === 'scratchpad') {
+      document.title = 'Rust Scratchpad — LearnRust';
       renderScratchpad(main);
     } else if (currentView.type === 'reference') {
+      document.title = 'Reference & Cheatsheet — LearnRust';
       renderReference(main);
     } else if (currentView.type === 'impressum') {
+      document.title = 'Impressum — LearnRust';
       renderImpressum(main);
     } else if (currentView.type === 'privacy') {
+      document.title = 'Datenschutz / Privacy — LearnRust';
       renderPrivacy(main);
     }
   }
