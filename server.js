@@ -560,9 +560,13 @@ function handleGetDailyToday(req, res, urlObj) {
   const todayUtc = new Date().toISOString().slice(0, 10);
   const requested = urlObj.searchParams.get('date');
   const date = (/^\d{4}-\d{2}-\d{2}$/.test(String(requested || '')) && requested <= todayUtc) ? requested : todayUtc;
-  const schedulePath = path.join(__dirname, 'private-daily', 'schedule.json');
+  const candidates = [
+    path.join(__dirname, '..', 'dailyrust', 'schedule.json'),
+    path.join(__dirname, 'private-daily', 'schedule.json'),
+  ];
+  const schedulePath = candidates.find((p) => fs.existsSync(p));
   try {
-    if (!fs.existsSync(schedulePath)) {
+    if (!schedulePath) {
       return sendJson(res, 404, { ok: false, error: 'Daily schedule not seeded locally.' });
     }
     const schedule = JSON.parse(fs.readFileSync(schedulePath, 'utf8'));
