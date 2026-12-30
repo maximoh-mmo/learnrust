@@ -814,7 +814,13 @@
   function isRunnableRustSnippet(code) {
     const trimmed = String(code || '').trim();
     if (!trimmed) return false;
-    if (/^(cargo|rustc|\$|IGNORE_CASE=)/.test(trimmed)) return false;
+    // Shell comments (`# ...`) are not valid Rust (Rust uses `#[` / `#![` or `//`)
+    if (/^#(?!\[|!\[)/m.test(trimmed)) return false;
+    const lines = trimmed.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
+    if (!lines.length) return false;
+    if (/^(cargo|rustc|rustup|cd|ls|cat|curl|git|npm|npx|export|IGNORE_CASE=|\$)\b/.test(lines[0])) return false;
+    // Skip Cargo.toml / INI snippets
+    if (/^\[(package|dependencies|workspace|profile\b|lib|bin)/.test(lines[0])) return false;
     return true;
   }
 
