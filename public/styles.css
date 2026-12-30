@@ -1038,8 +1038,10 @@ code {
   margin: 12px 0;
 }
 .code-block pre {
+  position: relative;
+  z-index: 1;
   margin: 0;
-  padding: 14px 16px;
+  padding: 14px 116px 14px 16px;
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.88rem;
@@ -1050,8 +1052,18 @@ code {
   position: absolute;
   top: 8px;
   right: 8px;
+  z-index: 3;
   display: inline-flex;
   gap: 6px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(11, 13, 18, 0.88);
+  backdrop-filter: blur(4px);
+}
+@media (max-width: 640px) {
+  .code-block pre {
+    padding: 40px 16px 14px;
+  }
 }
 .copy-btn {
   background: rgba(255, 255, 255, 0.08);
