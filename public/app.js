@@ -733,49 +733,80 @@
     if (railSp) railSp.classList.toggle('active', currentView.type === 'scratchpad');
   }
 
-  function navigate(view) {
-    currentView = view;
-    if (view.type === 'home') location.hash = '#/';
-    else if (view.type === 'chapter') location.hash = `#/chapter/${view.id}/${view.tab || 'lesson'}`;
-    else if (view.type === 'test') location.hash = `#/test/${view.id}`;
-    else if (view.type === 'scratchpad') location.hash = '#/scratchpad';
-    else if (view.type === 'reference') location.hash = '#/reference';
-    else if (view.type === 'map') location.hash = '#/map';
-    else if (view.type === 'impressum') location.hash = '#/impressum';
-    else if (view.type === 'privacy') location.hash = '#/privacy';
-    render();
-    window.scrollTo({ top: 0, behavior: 'instant' });
+  function viewToPath(view) {
+    if (view.type === 'home') return '/';
+    if (view.type === 'chapter') {
+      const tab = view.tab || 'lesson';
+      return tab === 'lesson' ? `/chapter/${view.id}` : `/chapter/${view.id}/${tab}`;
+    }
+    if (view.type === 'test') return `/test/${view.id}`;
+    if (view.type === 'scratchpad') return '/scratchpad';
+    if (view.type === 'reference') return '/reference';
+    if (view.type === 'map') return '/map';
+    if (view.type === 'impressum') return '/impressum';
+    if (view.type === 'privacy') return '/privacy';
+    return '/';
   }
 
-  function parseHash() {
-    const hash = location.hash || '#/';
-    const chMatch = hash.match(/^#\/chapter\/(\d+)(?:\/(lesson|quiz|ide|summary))?/);
+  function parseRouteString(raw) {
+    const clean = String(raw || '/').replace(/^#/, '').split('?')[0].replace(/\/+$/, '') || '/';
+    const chMatch = clean.match(/^\/chapter\/(\d+)(?:\/(lesson|quiz|ide|summary))?$/);
     if (chMatch) {
       const id = Number(chMatch[1]);
       if (CHAPTERS.some((c) => c.id === id)) {
         return { type: 'chapter', id, tab: chMatch[2] || 'lesson' };
       }
     }
-    const tMatch = hash.match(/^#\/test\/(test-\d+)/);
+    const tMatch = clean.match(/^\/test\/(test-\d+)$/);
     if (tMatch && TESTS.some((t) => t.id === tMatch[1])) {
       return { type: 'test', id: tMatch[1] };
     }
-    if (hash === '#/scratchpad') {
-      return { type: 'scratchpad' };
-    }
-    if (hash === '#/reference') {
-      return { type: 'reference' };
-    }
-    if (hash === '#/map') {
-      return { type: 'map' };
-    }
-    if (hash === '#/impressum') {
-      return { type: 'impressum' };
-    }
-    if (hash === '#/privacy' || hash === '#/datenschutz') {
-      return { type: 'privacy' };
-    }
+    if (clean === '/scratchpad') return { type: 'scratchpad' };
+    if (clean === '/reference') return { type: 'reference' };
+    if (clean === '/map') return { type: 'map' };
+    if (clean === '/impressum') return { type: 'impressum' };
+    if (clean === '/privacy' || clean === '/datenschutz') return { type: 'privacy' };
     return { type: 'home' };
+  }
+
+  function navigate(view) {
+    currentView = view;
+    const nextPath = viewToPath(view);
+    if (location.pathname !== nextPath || location.hash) {
+      history.pushState(null, '', nextPath);
+    }
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function parseHash() {
+    // Support legacy #/chapter/... links and upgrade them to clean paths
+    if (location.hash && location.hash.startsWith('#/')) {
+      const view = parseRouteString(location.hash);
+      const cleanPath = viewToPath(view);
+      history.replaceState(null, '', cleanPath);
+      return view;
+    }
+    return parseRouteString(location.pathname);
+  }
+
+  function updateSeoMeta(title, description, path) {
+    document.title = title;
+    const fullUrl = `https://learnrust.maxheinze.com${path || '/'}`;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) descEl.setAttribute('content', description);
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) ogTitle.setAttribute('content', title);
+    const ogDesc = document.querySelector('meta[property="og:description"]');
+    if (ogDesc) ogDesc.setAttribute('content', description);
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    if (ogUrl) ogUrl.setAttribute('content', fullUrl);
+    const twTitle = document.querySelector('meta[name="twitter:title"]');
+    if (twTitle) twTitle.setAttribute('content', title);
+    const twDesc = document.querySelector('meta[name="twitter:description"]');
+    if (twDesc) twDesc.setAttribute('content', description);
+    const canon = document.querySelector('link[rel="canonical"]');
+    if (canon) canon.setAttribute('href', fullUrl);
   }
 
   function isRunnableRustSnippet(code) {
@@ -2061,31 +2092,56 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     renderSidebar();
     const main = document.getElementById('mainContent');
     if (currentView.type === 'home') {
-      document.title = 'LearnRust — Interactive Rust Learning & Coding Lab';
+      updateSeoMeta(
+        'LearnRust — Interactive Rust Learning & Coding Lab',
+        'Free interactive Rust learning platform with 21 structured chapters, dual-mode beginner walkthroughs, quizzes, 5 milestone tests, and an in-browser Coding Lab.',
+        '/'
+      );
       renderHome(main);
     } else if (currentView.type === 'chapter') {
       const ch = CHAPTERS.find((c) => c.id === currentView.id) || CHAPTERS[0];
-      document.title = `Ch. ${ch.id}: ${ch.title} — LearnRust`;
+      const canonicalPath = `/chapter/${ch.id}`;
+      updateSeoMeta(
+        `Ch. ${ch.id}: ${ch.title} — LearnRust`,
+        `${ch.subtitle}. Interactive Rust lesson, reinforcement quiz, and Coding Lab exercises.`,
+        canonicalPath
+      );
       renderChapter(main, ch, currentView.tab || 'lesson');
     } else if (currentView.type === 'test') {
       const t = TESTS.find((x) => x.id === currentView.id);
-      document.title = t ? `${t.title} — LearnRust` : 'LearnRust — Interactive Rust Learning & Coding Lab';
-      if (t) renderTest(main, t);
-      else renderHome(main);
+      if (t) {
+        updateSeoMeta(`${t.title} — LearnRust`, t.subtitle, `/test/${t.id}`);
+        renderTest(main, t);
+      } else {
+        updateSeoMeta('LearnRust — Interactive Rust Learning & Coding Lab', 'Free interactive Rust learning platform.', '/');
+        renderHome(main);
+      }
     } else if (currentView.type === 'scratchpad') {
-      document.title = 'Rust Scratchpad — LearnRust';
+      updateSeoMeta(
+        'Rust Scratchpad — LearnRust',
+        'Run and test Rust snippets directly in your browser using rustc or the Rust Playground API.',
+        '/scratchpad'
+      );
       renderScratchpad(main);
     } else if (currentView.type === 'reference') {
-      document.title = 'Reference & Cheatsheet — LearnRust';
+      updateSeoMeta(
+        'Reference & Cheatsheet — LearnRust',
+        'Quick lookup for Rust derivable traits, smart pointers, interactive compiler error decoder, and modern 2021–2023 idioms.',
+        '/reference'
+      );
       renderReference(main);
     } else if (currentView.type === 'map') {
-      document.title = 'Skill Tree Map — LearnRust';
+      updateSeoMeta(
+        'Rust Skill Tree Map — LearnRust',
+        'Visual progress map across all 5 Rust learning tracks, 21 chapters, and 5 Milestone Tests.',
+        '/map'
+      );
       renderSkillTree(main);
     } else if (currentView.type === 'impressum') {
-      document.title = 'Impressum — LearnRust';
+      updateSeoMeta('Impressum — LearnRust', 'Legal notice (Impressum) for LearnRust.', '/impressum');
       renderImpressum(main);
     } else if (currentView.type === 'privacy') {
-      document.title = 'Datenschutz / Privacy — LearnRust';
+      updateSeoMeta('Datenschutz / Privacy — LearnRust', 'Privacy policy (Datenschutzerklärung) for LearnRust.', '/privacy');
       renderPrivacy(main);
     }
   }
@@ -2335,7 +2391,18 @@ static CONFIG: OnceLock&lt;String&gt; = OnceLock::new();</code></pre></div>
     applySidebarState();
     saveStateLocalOnly();
   });
+  document.querySelectorAll('[data-nav-path]').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      navigate(parseRouteString(a.dataset.navPath));
+      closeMobileSidebar();
+    });
+  });
   document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
+  window.addEventListener('popstate', () => {
+    currentView = parseHash();
+    render();
+  });
   window.addEventListener('hashchange', () => {
     currentView = parseHash();
     render();
